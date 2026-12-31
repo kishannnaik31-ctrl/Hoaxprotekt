@@ -1,58 +1,44 @@
 """Entry point of the Hoaxprotekt backend."""
 
-from typing import Literal
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
-from pydantic import BaseModel
 
-APP_NAME = "Hoaxprotekt Backend"
-API_VERSION = "1.0.0"
-APP_DESCRIPTION = (
-    "Backend service for Hoaxprotekt (ScamShield), a privacy-preserving Chrome "
-    "extension that helps students spot fraudulent internships, courses and "
-    "certifications. Messages are analysed locally in the browser; this service "
-    "is the foundation for coordinating federated learning."
-)
+from app.config import API_VERSION, APP_DESCRIPTION, APP_NAME, Settings
+from app.errors import register_error_handlers
+from app.model_loader import load_initial_model
+from app.routes import federated, model, system
+from app.storage import FederatedStore
 
 
-class RootResponse(BaseModel):
-    """Basic information about the service."""
-
-    name: str
-    message: str
-    version: str
-    status: Literal["running"]
-
-
-class HealthResponse(BaseModel):
-    """Result of a health check."""
-
-    status: Literal["healthy"]
-    name: str
-    version: str
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Prepare storage when the server starts, not when the code is imported."""
+    settings: Settings = app.state.settings
+    store = FederatedStore(settings.database_path)
+    store.initialize()
+    load_initial_model(store, settings.initial_model_path)
+    app.state.store = store
+    yield
 
 
-app = FastAPI(
-    title=APP_NAME,
-    description=APP_DESCRIPTION,
-    version=API_VERSION,
-    docs_url="/docs",
-    redoc_url="/redoc",
-)
-
-
-@app.get("/", tags=["System"], summary="Service information")
-def read_root() -> RootResponse:
-    """Return the application name, welcome message, version and status."""
-    return RootResponse(
-        name=APP_NAME,
-        message="Welcome to the Hoaxprotekt Backend API",
+def create_app(settings: Settings | None = None) -> FastAPI:
+    """Build the application. Tests pass settings that use temporary storage."""
+    app = FastAPI(
+        title=APP_NAME,
+        description=APP_DESCRIPTION,
         version=API_VERSION,
-        status="running",
+        docs_url="/docs",
+        redoc_url="/redoc",
+        lifespan=lifespan,
     )
+    app.state.settings = settings or Settings.from_env()
+    register_error_handlers(app)
+    app.include_router(system.router)
+    app.include_router(model.router)
+    app.include_router(federated.router)
+    return app
 
 
-@app.get("/health", tags=["System"], summary="Health check")
-def read_health() -> HealthResponse:
-    """Confirm that the service is up and able to answer requests."""
-    return HealthResponse(status="healthy", name=APP_NAME, version=API_VERSION)
+app = create_app()

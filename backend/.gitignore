@@ -13,5 +13,6 @@ __pycache__/
 !.env.example
 
 # Local databases
+data/
 *.db
 *.sqlite3
