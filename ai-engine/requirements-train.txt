@@ -1,0 +1,4 @@
+# Model-training dependencies (Phase 2; intended for Google Colab or a dedicated training environment)
+# TensorFlow is not required for the Phase 1 ingestion pipeline.
+-r requirements.txt
+tensorflow>=2.16

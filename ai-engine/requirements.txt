@@ -1,0 +1,5 @@
+# Hoaxprotekt AI engine — Phase 1 runtime dependencies (ingestion, cleaning, splitting, reports)
+# Python 3.10+ recommended. No TensorFlow is required for data preparation.
+numpy>=1.26
+pandas>=2.1
+scikit-learn>=1.4
