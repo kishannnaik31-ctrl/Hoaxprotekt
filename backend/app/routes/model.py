@@ -4,7 +4,7 @@ from fastapi import APIRouter
 
 from app.config import FEATURE_SPEC_VERSION, FORMAT_VERSION, MODEL_ID
 from app.dependencies import StoreDep
-from app.errors import ApiError
+from app.errors import model_not_initialized
 from app.schemas import ErrorResponse, ModelBundle, ModelVersionResponse
 
 router = APIRouter(prefix="/model", tags=["Global model"])
@@ -19,11 +19,7 @@ def read_current_model(store: StoreDep) -> ModelBundle:
     """Return the full global model, or 503 if no real model has been provided."""
     bundle = store.get_state().bundle
     if bundle is None:
-        raise ApiError(
-            503,
-            "MODEL_NOT_INITIALIZED",
-            "No trained global model is available yet.",
-        )
+        raise model_not_initialized()
     return bundle
 
 

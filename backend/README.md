@@ -137,11 +137,17 @@ numbers.
 | `model_id`             | Must be `hoaxprotekt-logreg-v1`                           |
 | `num_examples`         | Whole number from 1 to the configured limit (default 1000) |
 | `feature_spec_version` | Must be `hoaxprotekt-hash-v1`                             |
-| `weights.kernel`       | Exactly 2048 finite numbers within the float32 range      |
-| `weights.bias`         | One finite number within the float32 range                |
+| `weights.kernel`       | Exactly 2048 finite numbers within the weight limit       |
+| `weights.bias`         | One finite number within the weight limit                 |
+
+The weight limit is configurable. By default every weight must be between -100
+and 100, so that one extreme update cannot dominate the averaged model.
 
 Unknown fields are rejected. Strings and booleans are never converted to
 numbers.
+
+Updates are also rejected with HTTP 503 until a global model exists, because
+clients must all train from the same starting model.
 
 Success, HTTP 202:
 
@@ -155,8 +161,9 @@ Success, HTTP 202:
 }
 ```
 
-To try it from PowerShell while the server is running (these are test weights,
-so the update stays in the local queue until you delete the database):
+To try it from PowerShell while the server is running (this returns 503 until a
+global model exists; an accepted test update stays in the local queue until you
+delete the database):
 
 ```powershell
 $body = @{
@@ -224,7 +231,8 @@ Invoke-RestMethod http://127.0.0.1:8000/federated/update -Method Post -ContentTy
 A real response always contains 2048 kernel values.
 
 **Until trained weights exist, this returns HTTP 503 with
-`MODEL_NOT_INITIALIZED`.** The backend never invents weights. To provide the
+`MODEL_NOT_INITIALIZED`, and so does submitting an update.** The backend never
+invents weights. To provide the
 initial model:
 
 1. Save the AI team's bundle, in the format above, as
@@ -250,6 +258,7 @@ Every error has a `code` and a `message`:
 | 422  | `UNSUPPORTED_FORMAT_VERSION` | Wrong `format_version`                          |
 | 422  | `FEATURE_SPEC_MISMATCH`      | Wrong `feature_spec_version`                    |
 | 422  | `NUM_EXAMPLES_TOO_LARGE`     | `num_examples` is over the configured limit     |
+| 422  | `WEIGHT_OUT_OF_RANGE`        | A weight is over the configured limit           |
 | 500  | `INTERNAL_ERROR`             | Unexpected server error, with no internal details |
 | 503  | `MODEL_NOT_INITIALIZED`      | No valid global model is available yet          |
 
@@ -296,6 +305,7 @@ Optional settings, set in PowerShell before starting the server:
 | `HOAXPROTEKT_DATABASE_PATH`      | `data/hoaxprotekt.db`       |
 | `HOAXPROTEKT_INITIAL_MODEL_PATH` | `models/initial_model.json` |
 | `HOAXPROTEKT_MAX_NUM_EXAMPLES`   | `1000`                      |
+| `HOAXPROTEKT_MAX_ABS_WEIGHT`     | `100`                       |
 
 The default paths are inside `backend/`.
 
@@ -309,7 +319,7 @@ The default paths are inside `backend/`.
 - `client_id` is an identifier, **not proof of identity**. There is no
   authentication, so one person can submit under several IDs. Clients should use
   a random ID and never a name or email address.
-- A valid update can still be harmful. The checks cover its format, not whether
-  the weights are honest or useful.
+- A valid update can still be harmful. The weight limit blocks extreme values,
+  but nothing checks whether the weights are honest or useful.
 - There is no request size limit, rate limit or HTTPS. This is a hackathon
   prototype for local use and should not be exposed to the internet as it is.

@@ -1,5 +1,6 @@
 """Shared fixtures. Every test gets its own temporary database."""
 
+import json
 import sqlite3
 
 import pytest
@@ -15,11 +16,21 @@ def settings(tmp_path):
         database_path=tmp_path / "data" / "test.db",
         initial_model_path=tmp_path / "initial_model.json",
         max_num_examples=100,
+        max_abs_weight=10.0,
     )
 
 
 @pytest.fixture
-def client(settings):
+def empty_client(settings):
+    """A server that has not been given a global model."""
+    with TestClient(create_app(settings)) as test_client:
+        yield test_client
+
+
+@pytest.fixture
+def client(settings, bundle):
+    """A server with a global model made of test values."""
+    settings.initial_model_path.write_text(json.dumps(bundle), encoding="utf-8")
     with TestClient(create_app(settings)) as test_client:
         yield test_client
 

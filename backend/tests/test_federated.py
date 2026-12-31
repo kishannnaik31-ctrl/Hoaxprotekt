@@ -73,12 +73,27 @@ def test_accepting_an_update_does_not_advance_the_round(client, update):
     assert client.get("/model/version").json()["round"] == 0
 
 
-def test_updates_survive_a_restart(settings, update):
-    with TestClient(create_app(settings)) as first_run:
-        assert first_run.post(UPDATE_URL, json=update).status_code == 202
+def test_updates_survive_a_restart(client, settings, update):
+    assert client.post(UPDATE_URL, json=update).status_code == 202
     with TestClient(create_app(settings)) as second_run:
         assert pending_updates(second_run) == 1
         assert second_run.post(UPDATE_URL, json=update).status_code == 409
+
+
+# --- No global model ---------------------------------------------------------
+
+
+def test_update_is_rejected_without_a_global_model(empty_client, update):
+    response = empty_client.post(UPDATE_URL, json=update)
+    assert_rejected(empty_client, response, 503, "MODEL_NOT_INITIALIZED")
+
+
+def test_rejected_client_can_submit_once_a_model_exists(settings, update, bundle):
+    with TestClient(create_app(settings)) as before:
+        assert before.post(UPDATE_URL, json=update).status_code == 503
+    settings.initial_model_path.write_text(json.dumps(bundle), encoding="utf-8")
+    with TestClient(create_app(settings)) as after:
+        assert after.post(UPDATE_URL, json=update).status_code == 202
 
 
 # --- Invalid weights ---------------------------------------------------------
@@ -121,6 +136,22 @@ def test_non_finite_weights_are_rejected(client, update, target, value):
         headers={"Content-Type": "application/json"},
     )
     assert_rejected(client, response, 422, "INVALID_REQUEST")
+
+
+@pytest.mark.parametrize("value", [10.001, -10.001, 3e38, -3e38])
+@pytest.mark.parametrize("target", ["kernel", "bias"])
+def test_extreme_weights_are_rejected(client, update, target, value):
+    if target == "kernel":
+        update["weights"]["kernel"][2047] = value
+    else:
+        update["weights"]["bias"] = value
+    response = client.post(UPDATE_URL, json=update)
+    assert_rejected(client, response, 422, "WEIGHT_OUT_OF_RANGE")
+
+
+def test_weights_at_the_limit_are_accepted(client, update):
+    update["weights"] = {"kernel": [10.0, -10.0] * 1024, "bias": 10.0}
+    assert client.post(UPDATE_URL, json=update).status_code == 202
 
 
 def test_error_details_are_limited(client, update):
@@ -250,6 +281,26 @@ def test_simultaneous_duplicates_queue_only_one_update(client, update):
         )
     assert sorted(r.status_code for r in responses) == [202] + [409] * 7
     assert pending_updates(client) == 1
+
+
+# --- Reading during a write --------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "path", ["/model/current", "/model/version", "/federated/status"]
+)
+def test_reads_work_while_another_connection_is_writing(client, settings, path):
+    before = client.get(path).json()
+    writer = sqlite3.connect(settings.database_path, isolation_level=None)
+    writer.execute("BEGIN IMMEDIATE")
+    writer.execute("UPDATE model_state SET current_round = 9")
+    try:
+        response = client.get(path)
+    finally:
+        writer.execute("ROLLBACK")
+        writer.close()
+    assert response.status_code == 200
+    assert response.json() == before  # the unfinished write is not visible
 
 
 # --- Status and unexpected errors --------------------------------------------

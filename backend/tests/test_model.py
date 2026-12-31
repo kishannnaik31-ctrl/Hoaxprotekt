@@ -30,8 +30,13 @@ def test_version_structure(client):
     }
 
 
-def test_current_model_is_503_without_a_real_model(client):
-    assert_not_initialized(client.get("/model/current"))
+def test_current_model_is_503_without_a_real_model(empty_client):
+    assert_not_initialized(empty_client.get("/model/current"))
+
+
+def test_version_and_status_work_without_a_model(empty_client):
+    assert empty_client.get("/model/version").json()["round"] == 0
+    assert empty_client.get("/federated/status").json()["current_round"] == 0
 
 
 def test_current_model_returns_the_provided_bundle(settings, bundle):
@@ -83,9 +88,17 @@ def test_every_endpoint_reports_the_same_round(client, update, set_round):
 def test_settings_can_come_from_the_environment(monkeypatch, tmp_path):
     monkeypatch.setenv("HOAXPROTEKT_DATABASE_PATH", str(tmp_path / "other.db"))
     monkeypatch.setenv("HOAXPROTEKT_MAX_NUM_EXAMPLES", "5")
+    monkeypatch.setenv("HOAXPROTEKT_MAX_ABS_WEIGHT", "2.5")
     settings = Settings.from_env()
     assert settings.database_path == tmp_path / "other.db"
     assert settings.max_num_examples == 5
+    assert settings.max_abs_weight == 2.5
+
+
+@pytest.mark.parametrize("value", [0, -1, float("inf"), float("nan")])
+def test_weight_limit_must_be_positive_and_finite(value):
+    with pytest.raises(ValueError, match="max_abs_weight"):
+        Settings(max_abs_weight=value)
 
 
 def test_unknown_path_uses_the_standard_error_format(client):

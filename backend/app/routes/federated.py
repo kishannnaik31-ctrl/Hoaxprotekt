@@ -6,6 +6,7 @@ from app.config import MODEL_ID
 from app.dependencies import SettingsDep, StoreDep
 from app.schemas import (
     ConflictErrorResponse,
+    ErrorResponse,
     FederatedStatusResponse,
     UpdateAcceptedResponse,
     UpdateRequest,
@@ -29,13 +30,17 @@ router = APIRouter(prefix="/federated", tags=["Federated learning"])
             "model": ValidationErrorResponse,
             "description": "Invalid or incompatible update",
         },
+        503: {
+            "model": ErrorResponse,
+            "description": "No global model to train from yet",
+        },
     },
 )
 def submit_update(
     update: UpdateRequest, store: StoreDep, settings: SettingsDep
 ) -> UpdateAcceptedResponse:
     """Validate and queue one client's weights. No aggregation happens here."""
-    validate_compatibility(update, settings.max_num_examples)
+    validate_compatibility(update, settings)
     update_id = store.queue_update(update)
     return UpdateAcceptedResponse(
         status="accepted",

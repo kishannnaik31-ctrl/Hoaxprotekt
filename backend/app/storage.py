@@ -15,7 +15,7 @@ from uuid import uuid4
 import numpy as np
 
 from app.config import MODEL_ID
-from app.errors import ApiError
+from app.errors import ApiError, model_not_initialized
 from app.schemas import ModelBundle, UpdateRequest
 
 SCHEMA = """
@@ -57,10 +57,18 @@ class FederatedStore:
         self._path = database_path
 
     @contextmanager
-    def _transaction(self) -> Iterator[sqlite3.Connection]:
-        """Run statements atomically, holding the write lock from the start."""
+    def _connection(self) -> Iterator[sqlite3.Connection]:
+        """Open a connection without a write lock. Enough for a single SELECT."""
         connection = sqlite3.connect(self._path, timeout=10, isolation_level=None)
         try:
+            yield connection
+        finally:
+            connection.close()
+
+    @contextmanager
+    def _write_transaction(self) -> Iterator[sqlite3.Connection]:
+        """Run statements atomically, holding the write lock from the start."""
+        with self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             try:
                 yield connection
@@ -68,18 +76,13 @@ class FederatedStore:
                 connection.execute("ROLLBACK")
                 raise
             connection.execute("COMMIT")
-        finally:
-            connection.close()
 
     def initialize(self) -> None:
         """Create the tables and start at round 0, keeping any existing data."""
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        connection = sqlite3.connect(self._path, timeout=10)
-        try:
+        with self._connection() as connection:
             connection.executescript(SCHEMA)
-        finally:
-            connection.close()
-        with self._transaction() as connection:
+        with self._write_transaction() as connection:
             connection.execute(
                 "INSERT OR IGNORE INTO model_state (id, model_id, current_round) "
                 "VALUES (1, ?, 0)",
@@ -87,7 +90,7 @@ class FederatedStore:
             )
 
     def get_state(self) -> ModelState:
-        with self._transaction() as connection:
+        with self._connection() as connection:
             current_round, bundle_json = connection.execute(
                 "SELECT current_round, bundle_json FROM model_state WHERE id = 1"
             ).fetchone()
@@ -100,7 +103,7 @@ class FederatedStore:
 
     def set_initial_bundle(self, bundle: ModelBundle) -> None:
         """Store the first global model. An existing model is never replaced."""
-        with self._transaction() as connection:
+        with self._write_transaction() as connection:
             stored = connection.execute(
                 "UPDATE model_state SET bundle_json = ? "
                 "WHERE id = 1 AND bundle_json IS NULL AND current_round = ?",
@@ -113,7 +116,7 @@ class FederatedStore:
 
     def get_queue_status(self) -> tuple[int, int]:
         """Return the active round and how many updates are waiting for it."""
-        with self._transaction() as connection:
+        with self._connection() as connection:
             return connection.execute(
                 "SELECT s.current_round, COUNT(u.update_id) "
                 "FROM model_state AS s LEFT JOIN model_updates AS u "
@@ -124,18 +127,22 @@ class FederatedStore:
     def queue_update(self, update: UpdateRequest) -> str:
         """Save an update for the active round and return its new ID.
 
-        The round check and the insert share one transaction, so the round
-        cannot change in between. The UNIQUE constraint stops duplicates even
+        The model and round checks share one transaction with the insert, so
+        neither can change in between. The UNIQUE constraint stops duplicates even
         when two identical requests arrive together.
         """
         update_id = str(uuid4())
         kernel = np.asarray(update.weights.kernel, dtype="<f4").tobytes()
         bias = float(np.float32(update.weights.bias))
 
-        with self._transaction() as connection:
-            (current_round,) = connection.execute(
-                "SELECT current_round FROM model_state WHERE id = 1"
+        with self._write_transaction() as connection:
+            current_round, has_model = connection.execute(
+                "SELECT current_round, bundle_json IS NOT NULL "
+                "FROM model_state WHERE id = 1"
             ).fetchone()
+            if not has_model:
+                # Averaging only makes sense if clients trained from one model.
+                raise model_not_initialized()
             rounds = {"submitted_round": update.round, "current_round": current_round}
 
             if update.round < current_round:

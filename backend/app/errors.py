@@ -22,6 +22,13 @@ class ApiError(Exception):
         self.content = {"code": code, "message": message, **extra}
 
 
+def model_not_initialized() -> ApiError:
+    """The error for anything that needs a global model before one exists."""
+    return ApiError(
+        503, "MODEL_NOT_INITIALIZED", "No trained global model is available yet."
+    )
+
+
 async def _handle_api_error(_: Request, error: ApiError) -> JSONResponse:
     return JSONResponse(error.content, status_code=error.status_code)
 

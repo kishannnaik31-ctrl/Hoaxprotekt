@@ -1,5 +1,6 @@
 """Application details, the agreed model contract and configurable settings."""
 
+import math
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -39,10 +40,13 @@ class Settings:
     database_path: Path = BACKEND_DIR / "data" / "hoaxprotekt.db"
     initial_model_path: Path = BACKEND_DIR / "models" / "initial_model.json"
     max_num_examples: int = 1000
+    max_abs_weight: float = 100.0
 
     def __post_init__(self) -> None:
         if self.max_num_examples < 1:
             raise ValueError("max_num_examples must be at least 1")
+        if not 0 < self.max_abs_weight < math.inf:
+            raise ValueError("max_abs_weight must be a positive, finite number")
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -56,5 +60,8 @@ class Settings:
             ),
             max_num_examples=int(
                 os.environ.get("HOAXPROTEKT_MAX_NUM_EXAMPLES", cls.max_num_examples)
+            ),
+            max_abs_weight=float(
+                os.environ.get("HOAXPROTEKT_MAX_ABS_WEIGHT", cls.max_abs_weight)
             ),
         )
