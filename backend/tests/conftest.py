@@ -1,37 +1,91 @@
 """Shared fixtures. Every test gets its own temporary database."""
 
+import hashlib
 import json
-import sqlite3
+from uuid import uuid4
 
+import psycopg
 import pytest
+from database import POSTGRES_URL, run_sql
 from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.main import create_app
 
+# Only used by the tests. Real tokens are never written in the project.
+CLIENT_TOKEN = "test-client-token"
+OPERATOR_TOKEN = "test-operator-token"
+
+
+def _add_token(request):
+    """Send the token that each endpoint needs, unless the test sets its own."""
+    is_operator = request.url.path == "/federated/aggregate"
+    token = OPERATOR_TOKEN if is_operator else CLIENT_TOKEN
+    request.headers.setdefault("Authorization", f"Bearer {token}")
+    return request
+
 
 @pytest.fixture
-def settings(tmp_path):
+def open_client():
+    """Return a function that builds a server and a client with test tokens."""
+
+    def _open_client(settings, **options):
+        test_client = TestClient(create_app(settings), **options)
+        test_client.auth = _add_token
+        return test_client
+
+    return _open_client
+
+
+@pytest.fixture
+def database_url():
+    """None for SQLite, or a PostgreSQL URL with an empty schema for this test."""
+    if not POSTGRES_URL:
+        yield None
+        return
+    schema = f"test_{uuid4().hex}"
+    with psycopg.connect(POSTGRES_URL, autocommit=True) as connection:
+        connection.execute(f"CREATE SCHEMA {schema}")
+        separator = "&" if "?" in POSTGRES_URL else "?"
+        yield (
+            f"{POSTGRES_URL}{separator}options=-csearch_path%3D{schema}"
+            f"&application_name={schema}"
+        )
+        connection.execute("SET lock_timeout = '10s'")
+        connection.execute(f"DROP SCHEMA {schema} CASCADE")
+
+
+@pytest.fixture
+def settings(tmp_path, database_url):
     return Settings(
+        database_url=database_url,
         database_path=tmp_path / "data" / "test.db",
         initial_model_path=tmp_path / "initial_model.json",
+        initial_model_sha256=None,  # the test models are made up
         max_num_examples=100,
         max_abs_weight=10.0,
+        client_token_hashes=frozenset(
+            [hashlib.sha256(CLIENT_TOKEN.encode()).hexdigest()]
+        ),
+        operator_token_hashes=frozenset(
+            [hashlib.sha256(OPERATOR_TOKEN.encode()).hexdigest()]
+        ),
+        write_rate_limit=1000,  # test_security.py tests the real limits
     )
 
 
 @pytest.fixture
-def empty_client(settings):
+def empty_client(settings, open_client):
     """A server that has not been given a global model."""
-    with TestClient(create_app(settings)) as test_client:
+    with open_client(settings) as test_client:
         yield test_client
 
 
 @pytest.fixture
-def client(settings, bundle):
+def client(settings, bundle, open_client):
     """A server with a global model made of test values."""
     settings.initial_model_path.write_text(json.dumps(bundle), encoding="utf-8")
-    with TestClient(create_app(settings)) as test_client:
+    with open_client(settings) as test_client:
         yield test_client
 
 
@@ -70,9 +124,6 @@ def set_round(settings):
     """Move the active round directly, as a later aggregation phase will."""
 
     def _set_round(value):
-        connection = sqlite3.connect(settings.database_path)
-        with connection:
-            connection.execute("UPDATE model_state SET current_round = ?", (value,))
-        connection.close()
+        run_sql(settings, "UPDATE model_state SET current_round = ?", (value,))
 
     return _set_round

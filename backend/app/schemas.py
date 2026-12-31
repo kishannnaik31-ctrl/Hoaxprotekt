@@ -104,6 +104,23 @@ class FederatedStatusResponse(BaseModel):
     aggregation_status: Literal["not_started", "pending"]
 
 
+class AggregationRequest(StrictModel):
+    """The round to aggregate. Naming it makes repeated requests harmless."""
+
+    round: StrictInt = Field(ge=0, examples=[0])
+
+
+class AggregationResponse(BaseModel):
+    """Confirms that a new global model was published, not that it is better."""
+
+    status: Literal["aggregated"]
+    model_id: str
+    aggregated_round: int
+    current_round: int
+    clients: int
+    total_examples: int
+
+
 # --- Global model ------------------------------------------------------------
 
 
@@ -167,3 +184,8 @@ class ValidationErrorResponse(ErrorResponse):
 class ConflictErrorResponse(ErrorResponse):
     submitted_round: int
     current_round: int
+
+
+class NotEnoughUpdatesErrorResponse(ErrorResponse):
+    pending_updates: int
+    required_updates: int

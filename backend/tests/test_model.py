@@ -3,10 +3,11 @@
 import hashlib
 import json
 import os
-import sqlite3
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from database import run_sql
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
@@ -221,18 +222,12 @@ def test_database_with_an_old_layout_model_is_left_untouched(
     old_model = '{"decision_threshold": 0.5}'
 
     def read_all():
-        connection = sqlite3.connect(settings.database_path)
-        rows = [
-            connection.execute(f"SELECT * FROM {table}").fetchall()
+        return [
+            run_sql(settings, f"SELECT * FROM {table}")
             for table in ("model_state", "model_updates")
         ]
-        connection.close()
-        return rows
 
-    connection = sqlite3.connect(settings.database_path)
-    with connection:
-        connection.execute("UPDATE model_state SET bundle_json = ?", (old_model,))
-    connection.close()
+    run_sql(settings, "UPDATE model_state SET bundle_json = ?", (old_model,))
     before = read_all()
 
     with pytest.raises(ValidationError), TestClient(create_app(settings)):
@@ -250,13 +245,19 @@ REAL_MODEL_SHA256 = "77515a3b75d59ba80d96d12e4df3cf21157581702f4ed13b9e514cd8805
     not os.environ.get(REAL_MODEL_VARIABLE),
     reason=f"{REAL_MODEL_VARIABLE} is not set; the trained model is not in Git",
 )
-def test_real_trained_model_is_served_exactly(tmp_path, update):
+def test_real_trained_model_is_served_exactly(settings, update, open_client):
     path = Path(os.environ[REAL_MODEL_VARIABLE])
     content = path.read_bytes()
     assert hashlib.sha256(content).hexdigest() == REAL_MODEL_SHA256
     source = json.loads(content)
     # Default limits, as on a real server, with a temporary database.
-    settings = Settings(database_path=tmp_path / "real.db", initial_model_path=path)
+    settings = replace(
+        settings,
+        initial_model_path=path,
+        initial_model_sha256=Settings.initial_model_sha256,
+        max_num_examples=Settings.max_num_examples,
+        max_abs_weight=Settings.max_abs_weight,
+    )
 
     for _ in range(2):  # the second run reads the stored copy
         with TestClient(create_app(settings)) as client:
@@ -271,7 +272,7 @@ def test_real_trained_model_is_served_exactly(tmp_path, update):
         assert set(served["metadata"]) == {"round", "created_by", "notes"}
 
     update["weights"] = source["weights"]
-    with TestClient(create_app(settings)) as client:
+    with open_client(settings) as client:
         assert client.post("/federated/update", json=update).status_code == 202
     assert path.read_bytes() == content
 

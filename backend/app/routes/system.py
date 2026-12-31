@@ -1,9 +1,11 @@
 """Service information and health check."""
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 
 from app.config import API_VERSION, APP_NAME
-from app.schemas import HealthResponse, RootResponse
+from app.dependencies import StoreDep
+from app.errors import ApiError
+from app.schemas import ErrorResponse, HealthResponse, RootResponse
 
 router = APIRouter(tags=["System"])
 
@@ -19,7 +21,15 @@ def read_root() -> RootResponse:
     )
 
 
-@router.get("/health", summary="Health check")
-def read_health() -> HealthResponse:
-    """Confirm that the service is up and able to answer requests."""
+@router.get(
+    "/health",
+    summary="Health check",
+    responses={503: {"model": ErrorResponse, "description": "Database not reachable"}},
+)
+async def read_health(request: Request, store: StoreDep) -> HealthResponse:
+    """Confirm that the service is up and can read its database."""
+    if not await request.app.state.health_check.is_healthy(store):
+        raise ApiError(
+            503, "DATABASE_UNAVAILABLE", "The database cannot be reached right now."
+        )
     return HealthResponse(status="healthy", name=APP_NAME, version=API_VERSION)

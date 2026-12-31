@@ -1,15 +1,12 @@
 """Tests for submitting updates and reading the federated status."""
 
 import json
-import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from uuid import UUID
 
 import numpy as np
 import pytest
-from fastapi.testclient import TestClient
-
-from app.main import create_app
+from database import connect, run_sql
 
 UPDATE_URL = "/federated/update"
 
@@ -56,9 +53,7 @@ def test_accepted_weights_are_stored_in_order(client, settings, update):
     update["weights"] = {"kernel": kernel, "bias": 0.1}
     assert client.post(UPDATE_URL, json=update).status_code == 202
 
-    connection = sqlite3.connect(settings.database_path)
-    blob, bias = connection.execute("SELECT kernel, bias FROM model_updates").fetchone()
-    connection.close()
+    ((blob, bias),) = run_sql(settings, "SELECT kernel, bias FROM model_updates")
     assert np.array_equal(np.frombuffer(blob, "<f4"), np.array(kernel, "<f4"))
     assert bias == float(np.float32(0.1))
 
@@ -73,9 +68,9 @@ def test_accepting_an_update_does_not_advance_the_round(client, update):
     assert client.get("/model/version").json()["round"] == 0
 
 
-def test_updates_survive_a_restart(client, settings, update):
+def test_updates_survive_a_restart(client, settings, update, open_client):
     assert client.post(UPDATE_URL, json=update).status_code == 202
-    with TestClient(create_app(settings)) as second_run:
+    with open_client(settings) as second_run:
         assert pending_updates(second_run) == 1
         assert second_run.post(UPDATE_URL, json=update).status_code == 409
 
@@ -88,11 +83,13 @@ def test_update_is_rejected_without_a_global_model(empty_client, update):
     assert_rejected(empty_client, response, 503, "MODEL_NOT_INITIALIZED")
 
 
-def test_rejected_client_can_submit_once_a_model_exists(settings, update, bundle):
-    with TestClient(create_app(settings)) as before:
+def test_rejected_client_can_submit_once_a_model_exists(
+    settings, update, bundle, open_client
+):
+    with open_client(settings) as before:
         assert before.post(UPDATE_URL, json=update).status_code == 503
     settings.initial_model_path.write_text(json.dumps(bundle), encoding="utf-8")
-    with TestClient(create_app(settings)) as after:
+    with open_client(settings) as after:
         assert after.post(UPDATE_URL, json=update).status_code == 202
 
 
@@ -259,11 +256,7 @@ def test_duplicate_is_rejected_and_first_update_kept(client, settings, update):
 
     assert response.status_code == 409
     assert response.json()["code"] == "DUPLICATE_UPDATE"
-    connection = sqlite3.connect(settings.database_path)
-    rows = connection.execute(
-        "SELECT update_id, num_examples FROM model_updates"
-    ).fetchall()
-    connection.close()
+    rows = run_sql(settings, "SELECT update_id, num_examples FROM model_updates")
     assert rows == [(first_id, 10)]
 
 
@@ -291,8 +284,8 @@ def test_simultaneous_duplicates_queue_only_one_update(client, update):
 )
 def test_reads_work_while_another_connection_is_writing(client, settings, path):
     before = client.get(path).json()
-    writer = sqlite3.connect(settings.database_path, isolation_level=None)
-    writer.execute("BEGIN IMMEDIATE")
+    writer = connect(settings)
+    writer.execute("BEGIN")
     writer.execute("UPDATE model_state SET current_round = 9")
     try:
         response = client.get(path)
@@ -326,14 +319,15 @@ def test_status_counts_only_the_active_round(client, update, set_round):
     assert client.get("/federated/status").json()["pending_updates"] == 0
 
 
-def test_unexpected_error_hides_internal_details(settings, update, monkeypatch):
-    app = create_app(settings)
-    with TestClient(app, raise_server_exceptions=False) as client:
+def test_unexpected_error_hides_internal_details(
+    settings, update, monkeypatch, open_client
+):
+    with open_client(settings, raise_server_exceptions=False) as client:
 
         def fail(_):
             raise RuntimeError("secret internal detail")
 
-        monkeypatch.setattr(app.state.store, "queue_update", fail)
+        monkeypatch.setattr(client.app.state.store, "queue_update", fail)
         response = client.post(UPDATE_URL, json=update)
 
     assert response.status_code == 500

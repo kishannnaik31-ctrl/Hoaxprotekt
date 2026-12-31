@@ -6,8 +6,14 @@ from app.config import FEATURE_SPEC_VERSION, FORMAT_VERSION, MODEL_ID
 from app.dependencies import StoreDep
 from app.errors import model_not_initialized
 from app.schemas import ErrorResponse, ModelBundle, ModelVersionResponse
+from app.security import PublicRoute
 
-router = APIRouter(prefix="/model", tags=["Global model"])
+router = APIRouter(
+    prefix="/model",
+    tags=["Global model"],
+    route_class=PublicRoute,
+    responses={429: {"model": ErrorResponse, "description": "Too many requests"}},
+)
 
 
 @router.get(

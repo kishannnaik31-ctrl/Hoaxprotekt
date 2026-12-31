@@ -14,8 +14,12 @@ __pycache__/
 
 # Trained model from the AI team, shared outside Git
 /models/*.json
+model_bundle.json
 
 # Local databases
 data/
 *.db
 *.sqlite3
+
+# PostgreSQL backups
+*.dump

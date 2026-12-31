@@ -1,30 +1,31 @@
 """Tests for the root, health and documentation endpoints."""
 
 import pytest
-from fastapi.testclient import TestClient  # built on HTTPX
-
-from app.main import app
-
-client = TestClient(app)
 
 
-def test_root_returns_200():
+@pytest.fixture
+def client(empty_client):
+    """A running server. Health does not depend on having a model."""
+    return empty_client
+
+
+def test_root_returns_200(client):
     assert client.get("/").status_code == 200
 
 
-def test_health_returns_200():
+def test_health_returns_200(client):
     assert client.get("/health").status_code == 200
 
 
-def test_root_has_correct_application_name():
+def test_root_has_correct_application_name(client):
     assert client.get("/").json()["name"] == "Hoaxprotekt Backend"
 
 
-def test_health_reports_healthy():
+def test_health_reports_healthy(client):
     assert client.get("/health").json()["status"] == "healthy"
 
 
-def test_root_json_structure():
+def test_root_json_structure(client):
     response = client.get("/")
 
     assert response.headers["content-type"] == "application/json"
@@ -36,7 +37,7 @@ def test_root_json_structure():
     }
 
 
-def test_health_json_structure():
+def test_health_json_structure(client):
     response = client.get("/health")
 
     assert response.headers["content-type"] == "application/json"
@@ -48,5 +49,5 @@ def test_health_json_structure():
 
 
 @pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json"])
-def test_documentation_is_available(path):
+def test_documentation_is_available(client, path):
     assert client.get(path).status_code == 200

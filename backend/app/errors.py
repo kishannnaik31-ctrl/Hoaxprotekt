@@ -15,10 +15,16 @@ class ApiError(Exception):
     """An expected failure that is safe to describe to the client."""
 
     def __init__(
-        self, status_code: int, code: str, message: str, **extra: Any
+        self,
+        status_code: int,
+        code: str,
+        message: str,
+        headers: dict[str, str] | None = None,
+        **extra: Any,
     ) -> None:
         super().__init__(message)
         self.status_code = status_code
+        self.headers = headers
         self.content = {"code": code, "message": message, **extra}
 
 
@@ -30,7 +36,9 @@ def model_not_initialized() -> ApiError:
 
 
 async def _handle_api_error(_: Request, error: ApiError) -> JSONResponse:
-    return JSONResponse(error.content, status_code=error.status_code)
+    return JSONResponse(
+        error.content, status_code=error.status_code, headers=error.headers
+    )
 
 
 async def _handle_validation_error(
