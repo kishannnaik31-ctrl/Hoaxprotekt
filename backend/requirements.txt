@@ -1,0 +1,9 @@
+# Direct dependencies, pinned to the versions tested with Python 3.14.
+fastapi==0.170.8
+uvicorn==0.58.0
+pydantic==2.14.4
+numpy==2.6.0
+
+# Testing
+pytest==9.2.0
+httpx==0.29.0
