@@ -1,8 +1,15 @@
 # Hoaxprotekt Scam Classifier — Model & Feature Specification (Proposed, Phase 0)
 
-> **Status:** design contract for Phase 2. No model has been trained yet in `ai-engine/`.
-> Values marked *proposed* may change before training, but any change to feature extraction
-> requires a new `feature_spec_version`.
+> **Status (Phase 2 update):** the contracts below are implemented in `ai_engine/` and
+> `client/`, and the fixed architecture, feature extractor and canonical bundle format are
+> verified by tests. **No model has been trained on the real dataset yet** because the
+> required team acceptance of the Phase 1 dataset review is not recorded
+> (`docs/dataset_approval.json` has `approved: false`). Training is blocked until that
+> approval is recorded; see `docs/phase2_report.md`.
+>
+> Any change to feature extraction requires a new `feature_spec_version`; the model
+> architecture, 2048 dimensions and `hoaxprotekt-hash-v1` identifier are fixed for this
+> phase.
 
 ## 1. Task
 
@@ -121,9 +128,20 @@ Given a raw message string `message`:
   messages where hashing buckets collide by construction).
 - Feature vectors must match exactly as float32 arrays; the resulting probability must
   match within `1e-5` absolute tolerance against the reference Python model.
-- Hash collisions with differing signs must be included in the tests.
-- The golden vectors and both reference implementations are **not yet written**
-  (Phase 2 work). This document is the contract they will be tested against.
+- Hash collision tests use same-bucket collisions. Under the v1 formulas,
+  `bucket = h & 0x7FF` includes bit 0 and the sign is `+1` iff `h & 1 == 0`, so bucket
+  parity fixes the sign (even bucket -> `+1`, odd bucket -> `-1`). Opposite-sign
+  collisions within one bucket are mathematically impossible in v1 without changing the
+  algorithm; this corrects the earlier "differing signs" requirement, which was
+  inconsistent with the v1 formula.
+- Golden vectors and both reference implementations now exist:
+  `ai_engine/features.py`, `client/features.ts` and
+  `tests/golden/feature_golden_vectors.json` (16 cases: empty, whitespace, punctuation,
+  single/repeated words, mixed case, URL/email, numbers/currency, accented characters,
+  emoji, non-Latin zero vectors, punctuation-separated bigrams, full-width NFKC, long
+  text, and same-bucket collision/accumulation). Python and JavaScript vectors are
+  compared bit-for-bit as float32 SHA-256, and Python vs TensorFlow.js probabilities are
+  compared within `1e-5` absolute tolerance on a synthetic test bundle.
 
 ### 3.4 Known limitations of v1
 
@@ -138,43 +156,68 @@ Given a raw message string `message`:
   from user data can leak some information in theory. See `docs/weight_format.md` for the
   current threat-model notes and future privacy options.
 
-## 4. Planned training setup (Phase 2, not yet performed)
+## 4. Training setup (implemented; real training blocked pending dataset approval)
 
 Training must not start until the dataset review in Phase 1 is accepted by the team.
+The gate is implemented in `ai_engine/approval.py` and checked by `scripts/train.py` and
+`notebooks/phase2_train_colab.ipynb`: it reads `docs/dataset_approval.json` and requires
+`approved: true`, non-empty `approved_by` / `approved_at`, `dataset` matching the
+training directory, and `quality_report_sha256` matching that dataset's current
+`quality_report.json`. Without a valid record, training exits with code `3`, prints
+`BLOCKED`, reads no data and creates no output directory. The repository template is
+intentionally `approved: false`.
 
-| Item | Proposed value |
+| Item | Value / implementation |
 | --- | --- |
-| Framework | TensorFlow / Keras (Google Colab, Python 3.10+) |
-| Input | float32 `[batch, 2048]` from `hoaxprotekt-hash-v1` |
-| Architecture | `Dense(1, activation="sigmoid", use_bias=True)` with input dim 2048 |
+| Framework | TensorFlow / Keras (`requirements-train.txt`; verified with `tensorflow-cpu` 2.22.1 / Keras 3.16.0 on Python 3.13, also suitable for Google Colab) |
+| Input | `Input(shape=(2048,), dtype="float32", name="features")`, float32 `[batch, 2048]` from `hoaxprotekt-hash-v1` |
+| Architecture | `Dense(1, activation="sigmoid", use_bias=True, name="logit")`; kernel `(2048, 1)` + bias `(1,)` = 2,049 parameters |
 | Loss | Binary cross-entropy |
-| Optimizer | Adam, initial learning rate `0.01` (or `0.001`; tune on validation) |
+| Optimizer | Adam; candidates `0.01` and `0.001`, both trained with seed 42; the candidate with the lowest best validation loss is selected (tie-break: lower learning rate) |
 | Batch size | 64 |
-| Epochs | Up to 30 with early stopping (patience 3) on validation loss (monitor `val_loss` or `val_auc`) |
-| Class weighting | `class_weight` computed from the **train** split only |
-| Random seed | 42 (Python, NumPy, TensorFlow) |
+| Epochs | Up to 30 with early stopping (patience 3) on `val_loss`, restoring the best weights |
+| Class weighting | Balanced `class_weight` computed from the **train** split only (`sklearn.utils.class_weight.compute_class_weight`) |
+| Random seed | 42 (Python, NumPy, TensorFlow); deterministic ops requested |
 | Splits | Use `train.csv` / `val.csv` / `test.csv` from the Phase 1 pipeline; never merge splits; never resample before splitting |
-| Metrics | Accuracy, precision, recall, F1, ROC-AUC, PR-AUC on validation; test split evaluated once after freezing threshold |
-| Leakage guard | Duplicates removed before splitting; no test data in feature statistics, threshold selection or class weights |
+| Threshold selection | Validation split only: highest threshold on the `0.05..0.95` grid (step `0.01`) whose validation recall is at least `0.85` (fewest false positives). If no threshold meets the target, fall back to the highest validation F1 (tie-break: precision, then threshold). The chosen threshold is frozen in the bundle before test evaluation. |
+| Metrics | Accuracy, precision, recall, F1, ROC-AUC and PR-AUC (average precision) on validation at threshold 0.5 and at the chosen threshold; test split evaluated once with the frozen threshold; confusion matrix, per-category and per-source breakdowns |
+| Leakage guard | Duplicates removed before splitting; no test data in feature statistics, threshold selection, class weights or training |
+| Entry points | `scripts/train.py` (CLI) and `notebooks/phase2_train_colab.ipynb` (Colab driver); core logic in `ai_engine/training.py`, `ai_engine/model.py`, `ai_engine/metrics.py` |
+| Outputs (only after success) | `artifacts/phase2/model_bundle.json` (canonical), `training_report.json`, `training_report.md`, `threshold_analysis.csv`, `test_predictions.csv`, `sanity_predictions.json`; all git-ignored |
 
 Evaluation notes for Phase 2:
 
-- Report per-category results (internship / course / certification) where categories exist.
-- Report confusion matrix and error examples on validation; do not tune on the test split.
+- Report per-category results where categories exist. In the merged dataset the only
+  categories are `sms` and `job_posting`; internship/course/certification subcategories do
+  not exist in the source data and must not be invented.
+- Report per-source metrics and confusion matrices; do not tune on the test split.
 - Label quality is **not validated** by `ai-engine/`; public dataset labels are noisy and
   domain-shifted. Report this limitation alongside every metric.
+- Synthetic sanity examples (`ai_engine/sanity_examples.py`) are hand-written, never used
+  for training or evaluation, and are not evidence of real-world accuracy.
 
 ## 5. Export and deployment path
 
-1. Train in Colab, select the checkpoint by validation performance.
-2. Convert `keras` weights to the canonical JSON bundle described in
-   [`weight_format.md`](weight_format.md) (kernel as a length-2048 list, bias scalar,
-   threshold, feature spec version, metadata).
-3. Extension performs feature extraction locally and loads the bundle with TensorFlow.js
-   for on-device inference.
-4. For federated learning, the Python FastAPI backend aggregates client-submitted weight
-   updates with FedAvg and redistributes a new bundle. Messages are never uploaded.
-5. `feature_spec_version` and `feature_dim` must match everywhere; mismatches are
+1. Train in Colab (or locally) once dataset approval is recorded; select the candidate by
+   validation loss and the threshold on validation only.
+2. Export the canonical JSON bundle described in [`weight_format.md`](weight_format.md)
+   via `ai_engine.model.export_weights_to_bundle` / `ai_engine.bundle.build_bundle`
+   (kernel as a length-2048 list first, bias scalar second, threshold, feature spec
+   version, metadata). `.keras`/`.h5`/SavedModel files are internal only and are never
+   distributed as the model artifact.
+3. Reload the exported bundle into a fresh Keras model (`load_bundle_for_inference`) and
+   compare predictions on the test inputs (tolerance `1e-5`); this is performed
+   automatically by `scripts/train.py`.
+4. The extension performs feature extraction locally and loads the bundle with
+   TensorFlow.js for on-device inference. The Python loader rejects NaN/Infinity,
+   malformed or incompatible bundles; the isolated TypeScript reference validator and
+   TensorFlow.js inference path are tested in `client/` (the extension itself lives in
+   another module and has not been integration-tested here).
+5. For federated learning, the Python FastAPI backend is intended to aggregate
+   client-submitted weight updates with FedAvg and redistribute a new bundle. That
+   backend and flow are not implemented or tested in this repository yet; messages must
+   never be uploaded.
+6. `feature_spec_version` and `feature_dim` must match everywhere; mismatches are
    rejected rather than silently coerced.
 
 ## 6. Privacy summary

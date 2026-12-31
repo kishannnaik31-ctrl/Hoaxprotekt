@@ -107,6 +107,27 @@ python scripts/merge.py `
 the label policy), so no single-source outputs exist for them. Results from the runs
 above are recorded in each output folder's `quality_report.json` / `quality_report.md`.
 
+## Phase 2 readiness and approval gate
+
+Run from `ai-engine/` after regenerating the processed outputs:
+
+```powershell
+python scripts/verify_dataset.py --dataset-dir dataset/processed/merged
+```
+
+This checks the canonical columns, 0/1 labels, both classes present in every split,
+non-empty messages, unique record ids, no duplicate-message leakage between splits, and
+`normalized.csv` consistency against the split files. The local check on the current
+merged dataset passes for 22,809 rows (train 15,966 / val 3,421 / test 3,422; 1,275
+positive rows) with no duplicate leakage.
+
+**Dataset approval is separate from readiness and is currently missing.** Phase 2
+training requires team acceptance of the Phase 1 dataset review recorded in
+`docs/dataset_approval.json` (currently `approved: false`) together with a
+`quality_report_sha256` matching this dataset's `quality_report.json`. `verify_dataset.py`
+and `scripts/train.py` report/exit as blocked until that record is completed. Do not edit
+the approval file or train on `dataset/processed/` without team authorization.
+
 ## Privacy reminder
 
 Processed files under `dataset/processed/` contain the original message text of the

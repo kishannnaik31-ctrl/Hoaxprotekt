@@ -1,9 +1,13 @@
 # Hoaxprotekt Weight Format & FedAvg Contract (Proposed, Phase 0)
 
-> **Status:** proposed interface contract for Phase 2. No weights have been trained or
-> exported yet. This document defines how the 2048-feature logistic-regression model's
-> parameters are named, serialised, loaded in TensorFlow.js and exchanged for FedAvg.
-> The feature definition is in [`model_spec.md`](model_spec.md).
+> **Status (Phase 2 update):** this canonical bundle contract is implemented and tested
+> in Python (`ai_engine/bundle.py`, `ai_engine/model.py`) and in the isolated TypeScript
+> client reference (`client/inference.ts`). No real trained weights have been exported
+> yet because dataset-review approval is not recorded (`docs/dataset_approval.json` is
+> `approved: false`); export/reload/inference were verified with deterministic synthetic
+> bundle fixtures only. The FedAvg section remains a contract for the backend and is not
+> implemented or tested here. The feature definition is in
+> [`model_spec.md`](model_spec.md).
 
 ## 1. Canonical model bundle (JSON)
 
@@ -29,6 +33,11 @@ A trained or aggregated model is stored and transported as a single UTF-8 JSON o
   }
 }
 ```
+
+`threshold` is tuned on validation only; `0.5` is the placeholder default in the
+contract and in `build_bundle` when no threshold is supplied. No separate model-version
+field is added: `format_version`, `feature_spec_version` and `metadata.round` together
+identify the contract and model lineage.
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -60,8 +69,12 @@ Do not put raw text, user identifiers, email addresses or dataset rows into `met
 3. `len(weights.kernel) == feature_dim`; exactly one scalar `weights.bias`.
 4. Every weight is a finite number (no `NaN`, `Infinity`, strings or `null`).
 5. `0 < threshold < 1`.
-6. Unknown top-level fields are rejected (or ignored with a warning) by the consumer; a
-   mismatch in `feature_spec_version` or `feature_dim` must be rejected, never coerced.
+6. Unknown top-level fields and unknown `weights` fields are rejected by the reference
+   validators; a mismatch in `feature_spec_version` or `feature_dim` is rejected, never
+   coerced. Malformed JSON, non-finite numbers (`NaN`, `Infinity`, `-Infinity`), booleans
+   or strings where weights are expected, wrong weight counts, and invalid thresholds are
+   also rejected. The Python JSON reader additionally rejects duplicate object keys.
+   `-0.0` is normalised to positive `0.0`.
 
 ### Inference semantics
 
@@ -98,9 +111,13 @@ model = tf.keras.Sequential([
 | `kernel` | `(2048, 1)` | `weights.kernel` = first column flattened to 2048 numbers, index 0..2047 |
 | `bias` | `(1,)` | `weights.bias` = `bias[0]` as a scalar |
 
-Export code (Phase 2) must write positive zero as `0.0`, ensure finite values, and set
-`feature_spec_version` from the feature extractor constant, not from a free-form string.
-Import code reshapes `kernel` back to `(2048, 1)` and `bias` to `(1,)` before
+Export code (`ai_engine/model.py:export_weights_to_bundle` and
+`ai_engine/bundle.py:build_bundle`) writes positive zero as `0.0`, rejects non-finite
+values and values outside float32 range, and sets `feature_spec_version` from the feature
+extractor constant. `validate_bundle` returns a deep copy so callers cannot mutate shared
+state; `serialize_bundle` / `save_bundle` use strict JSON (`allow_nan=False`, UTF-8, LF,
+trailing newline). Import code (`load_bundle_into_model` / `load_bundle_for_inference`)
+reshapes `kernel` back to `(2048, 1)` and `bias` to `(1,)` before
 `model.set_weights([...])`.
 
 ## 3. TensorFlow.js loading (illustrative)
@@ -142,7 +159,11 @@ input.dispose();
 ```
 
 The snippet is illustrative; the extension team pins the exact TensorFlow.js version and
-bundling. The model bundle and feature spec version above are the contract.
+bundling. The isolated client reference in `client/` pins `@tensorflow/tfjs@4.22.0` as a
+dev dependency, validates parsed bundles with `client/inference.ts`, and verifies
+Python -> pure JS -> TensorFlow.js probabilities agree within `1e-5` on synthetic golden
+vectors (`client/tests/tfjs_inference.test.ts`). The actual Chrome extension is not in
+this repository and has not been integration-tested.
 
 ## 4. FedAvg exchange protocol (proposed)
 
@@ -196,8 +217,9 @@ bias_global      = sum_k (n_k / N) * bias_k
   over from the previous global bundle unless a deliberate, separately documented
   recalibration step changes it).
 - All arithmetic should be deterministic given the same set of updates, for example by
-  summing in ascending `client_id` order. The Python aggregation helper (Phase 2) is the
-  reference implementation for FastAPI and tests.
+  summing in ascending `client_id` order. The Python aggregation helper referenced by
+  this contract has **not** been implemented in this phase; FastAPI/backend code is not
+  present in this repository, so federated learning readiness is blocked/not tested.
 - Edge cases: a single client update yields that client's weights (subject to float32
   rounding); duplicate `client_id` submissions within a round must be rejected or
   de-duplicated by the backend; `num_examples` must be `> 0`.

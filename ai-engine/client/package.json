@@ -1,0 +1,14 @@
+{
+  "name": "hoaxprotekt-client-reference",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Isolated TypeScript/JavaScript reference implementation of Hoaxprotekt hoaxprotekt-hash-v1 features and canonical bundle inference (no Chrome extension code).",
+  "scripts": {
+    "test": "node --test tests/feature_parity.test.ts tests/tfjs_inference.test.ts",
+    "test:core": "node --test tests/feature_parity.test.ts"
+  },
+  "devDependencies": {
+    "@tensorflow/tfjs": "4.22.0"
+  }
+}

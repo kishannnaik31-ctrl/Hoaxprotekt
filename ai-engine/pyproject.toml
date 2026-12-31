@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hoaxprotekt-ai-engine"
-version = "0.1.0"
-description = "Phase 0/1 tooling for the Hoaxprotekt privacy-preserving scam detection model"
+version = "0.2.0"
+description = "Phase 0/1/2 tooling for the Hoaxprotekt privacy-preserving scam detection model"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
@@ -15,7 +15,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0"]
+dev = ["pytest>=8.0", "mmh3>=5.0"]
 train = ["tensorflow>=2.16"]
 
 [tool.setuptools.packages.find]

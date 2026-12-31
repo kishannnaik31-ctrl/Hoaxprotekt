@@ -1,3 +1,5 @@
 # Development and test dependencies
 -r requirements.txt
 pytest>=8.0
+# Used only to cross-check the pure-Python MurmurHash3 implementation in tests.
+mmh3>=5.0

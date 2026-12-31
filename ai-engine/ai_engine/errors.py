@@ -15,3 +15,15 @@ class SplitError(AIEngineError):
 
 class IngestionError(AIEngineError):
     """Raised when dataset ingestion cannot be completed."""
+
+
+class BundleValidationError(AIEngineError):
+    """Raised when a canonical model bundle is malformed or incompatible."""
+
+
+class DatasetApprovalError(AIEngineError):
+    """Raised when training is attempted without a recorded dataset approval."""
+
+
+class TrainingError(AIEngineError):
+    """Raised when the training pipeline cannot produce a valid model."""

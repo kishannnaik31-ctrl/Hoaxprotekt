@@ -3,7 +3,9 @@
 AI/ML module for **Hoaxprotekt**, a privacy-preserving student scam detection project.
 This folder (`ai-engine/`) is the responsibility of Member 1 (AI/ML development).
 
-**Current status: Phase 0 and Phase 1 complete. Model training has not started.**
+**Current status: Phase 0 and Phase 1 complete; Phase 2 implementation and verification
+complete, but real model training is BLOCKED pending recorded team approval of the
+Phase 1 dataset review.** See [`docs/phase2_report.md`](docs/phase2_report.md).
 
 - **Phase 0 (done):** clean AI module structure, dependencies, architecture notes, and
   proposed model input/output and weight-format contracts.
@@ -11,6 +13,14 @@ This folder (`ai-engine/`) is the responsibility of Member 1 (AI/ML development)
   (UCI SMS Spam, India Spam SMS, Mendeley SMS Phishing, Fake Job Postings) plus a generic
   CSV adapter; label normalisation; cleaning/de-duplication; merged multi-source
   ingestion; reproducible stratified splits; data quality reports; synthetic-fixture tests.
+- **Phase 2 (implemented and verified on synthetic/test fixtures; real training blocked):**
+  pure-Python and matching TypeScript `hoaxprotekt-hash-v1` extractors with 16 shared
+  golden vectors; canonical JSON bundle validation/export/reload/inference; isolated
+  TensorFlow.js client parity tests; gated TensorFlow/Keras training pipeline and Colab
+  notebook. Real training, real validation/test metrics and a trained bundle do not exist
+  yet because `docs/dataset_approval.json` is `approved: false` (no team acceptance of
+  the Phase 1 dataset review is recorded). The full evidence, statuses and next step are
+  in [`docs/phase2_report.md`](docs/phase2_report.md).
 
 Nothing in this folder modifies `extension/` or `backend/`. No real dataset files or
 processed outputs are committed to git (see [`dataset/README.md`](dataset/README.md)).
@@ -56,61 +66,84 @@ Key rules built into this module:
 
 ```text
 ai-engine/
-├── README.md                       # this file
-├── requirements.txt                # Phase 1 runtime dependencies (numpy, pandas, scikit-learn)
-├── requirements-dev.txt            # + pytest
-├── requirements-train.txt          # + TensorFlow for Phase 2 (Colab)
-├── pyproject.toml                  # package metadata and pytest configuration
-├── .gitignore                      # keeps dataset/raw, dataset/processed, caches and secrets out of git
-├── ai_engine/
-│   ├── __init__.py
-│   ├── __main__.py                 # `python -m ai_engine`
-│   ├── cli.py                      # `ingest` and `merge` CLI commands
-│   ├── errors.py                   # custom exception types
-│   ├── labels.py                   # label aliases, overrides, explicit unmapped `spam`
-│   ├── schema.py                   # canonical column names and constants
-│   ├── cleaning.py                 # empty/duplicate removal, cross-source merge, provenance
-│   ├── splitting.py                # stratified train/val/test split (random_state=42)
-│   ├── quality.py                  # JSON + Markdown data quality reports (single + merged)
-│   ├── pipeline.py                 # end-to-end single-source and merged orchestration
-│   └── adapters/
-│       ├── __init__.py             # adapter registry
-│       ├── base.py                 # validated file reading, column resolution, raw frame
-│       ├── generic_csv.py          # generic message/label/category CSV
-│       ├── sms_common.py           # shared SMS spam/ham label policy helpers
-│       ├── uci_sms.py              # UCI SMS Spam Collection
-│       ├── india_sms.py            # India Spam SMS Classification
-│       ├── mendeley_phishing.py    # Mendeley SMS Phishing dataset (smishing = positive)
-│       └── fake_jobs.py            # fake-job postings
-├── scripts/
-│   ├── ingest.py                   # wrapper: `python -m ai_engine.cli ingest ...`
-│   └── merge.py                    # wrapper: `python -m ai_engine.cli merge ...`
-├── docs/
-│   ├── model_spec.md               # proposed model, 2048-d feature spec, training plan
-│   └── weight_format.md            # canonical weight bundle JSON, TF.js loading, FedAvg
-├── dataset/
-│   ├── README.md                   # dataset layout, provenance, label caveats
-│   ├── raw/                        # raw source files (git-ignored)
-│   │   ├── uci_sms/SMSSpamCollection
-│   │   ├── fake_jobs/fake_job_postings.csv
-│   │   ├── mendeley_phishing/Dataset_5971.csv
-│   │   └── india_sms/spam_ham_india.csv
-│   └── processed/                  # generated outputs, one folder per dataset name (git-ignored)
-└── tests/
-    ├── conftest.py
-    ├── fixtures/                   # small SYNTHETIC fixtures only (see fixtures/README.md)
-    ├── test_labels.py
-    ├── test_cleaning.py
-    ├── test_splitting.py
-    ├── test_adapters.py
-    ├── test_quality.py
-    ├── test_pipeline.py
-    └── test_cli.py
+|-- README.md                       # this file
+|-- requirements.txt                # Phase 1 runtime (numpy, pandas, scikit-learn)
+|-- requirements-dev.txt            # + pytest, mmh3 (hash cross-check)
+|-- requirements-train.txt          # + TensorFlow for Phase 2 training
+|-- pyproject.toml                  # package metadata and pytest configuration
+|-- .gitignore                      # keeps raw/processed data, artifacts, node_modules, caches, secrets out of git
+|-- ai_engine/
+|   |-- __init__.py
+|   |-- __main__.py                 # `python -m ai_engine`
+|   |-- cli.py                      # `ingest` and `merge` CLI commands
+|   |-- errors.py                   # custom exception types (incl. DatasetApprovalError, BundleValidationError)
+|   |-- labels.py                   # label aliases, overrides, explicit unmapped `spam`
+|   |-- schema.py                   # canonical column names and constants
+|   |-- cleaning.py                 # empty/duplicate removal, cross-source merge, provenance
+|   |-- splitting.py                # stratified train/val/test split (random_state=42)
+|   |-- quality.py                  # JSON + Markdown data quality reports
+|   |-- pipeline.py                 # end-to-end single-source and merged orchestration
+|   |-- adapters/                   # source adapters (generic, UCI, India, Mendeley, fake jobs)
+|   |-- approval.py                 # dataset-review approval gate (docs/dataset_approval.json)
+|   |-- datasets.py                 # processed split loading and readiness checks
+|   |-- features.py                 # hoaxprotekt-hash-v1 Python reference + pure-Python MurmurHash3
+|   |-- bundle.py                   # canonical JSON bundle build/validate/save/load + reference inference
+|   |-- model.py                    # fixed Keras architecture, canonical export, reload, predictions
+|   |-- metrics.py                  # binary metrics, validation-only threshold selection, per-group metrics
+|   |-- sanity_examples.py          # hand-written synthetic sanity messages (not real data)
+|   |-- training.py                 # gated train -> validation threshold -> single test eval -> export/reload
+|   `-- ...                         # Phase 1 modules listed below in sections 5-8
+|-- client/                         # isolated TS/JS reference (NOT the Chrome extension)
+|   |-- package.json                # @tensorflow/tfjs 4.22.0 dev dependency
+|   |-- package-lock.json
+|   |-- features.ts                 # TypeScript hoaxprotekt-hash-v1 extractor
+|   |-- inference.ts                # bundle validation, pure-JS probability/classification, TF.js loading
+|   `-- tests/
+|       |-- feature_parity.test.ts  # bit-exact golden vector tests (Node test runner)
+|       `-- tfjs_inference.test.ts  # Python vs pure JS vs TensorFlow.js parity + malformed bundles
+|-- scripts/
+|   |-- ingest.py                   # wrapper: `python -m ai_engine.cli ingest ...`
+|   |-- merge.py                    # wrapper: `python -m ai_engine.cli merge ...`
+|   |-- verify_dataset.py           # processed split readiness + approval status summary
+|   |-- build_golden_vectors.py     # regenerates tests/golden/feature_golden_vectors.json
+|   |-- build_inference_golden_vectors.py  # regenerates synthetic bundle + inference golden vectors
+|   |-- train.py                    # gated Phase 2 training/export CLI (exit 3 when blocked)
+|   `-- predict.py                  # local inference CLI (`--text` or synthetic `--sanity`)
+|-- notebooks/
+|   `-- phase2_train_colab.ipynb    # Colab driver for scripts/train.py (same approval gate)
+|-- docs/
+|   |-- model_spec.md               # model, feature spec, training contract + Phase 2 status
+|   |-- weight_format.md            # canonical bundle + TF.js/FedAvg contract
+|   |-- dataset_approval.json       # approval record template (currently approved=false)
+|   `-- phase2_report.md            # Phase 2 engineering report (sections A-H)
+|-- dataset/
+|   |-- README.md                   # dataset layout, provenance, label caveats
+|   |-- raw/                        # raw source files (git-ignored)
+|   `-- processed/                  # generated outputs (git-ignored)
+`-- tests/
+    |-- conftest.py
+    |-- fixtures/                   # small SYNTHETIC fixtures only (see fixtures/README.md)
+    |-- golden/                     # synthetic shared golden vectors/bundle (see golden/README.md)
+    |-- test_labels.py              # Phase 1 tests (145 existing tests across these files)
+    |-- test_cleaning.py
+    |-- test_splitting.py
+    |-- test_adapters.py
+    |-- test_quality.py
+    |-- test_pipeline.py
+    |-- test_cli.py
+    |-- test_features.py            # Phase 2: hash, tokens, normalization, golden vectors
+    |-- test_bundle.py              # Phase 2: bundle validation, JSON strictness, inference, sanity
+    |-- test_approval.py            # Phase 2: approval gate behavior
+    |-- test_datasets.py            # Phase 2: processed dataset readiness/leakage checks
+    |-- test_metrics.py             # Phase 2: metrics and validation-only threshold selection
+    |-- test_model.py               # Phase 2: Keras architecture/export/reload/TF parity (needs TensorFlow)
+    |-- test_training.py            # Phase 2: gate + tiny synthetic end-to-end training (needs TensorFlow)
+    `-- test_scripts.py             # Phase 2: predict.py / verify_dataset.py CLI checks
 ```
 
-No training scripts or model files exist yet. Phase 2 will add feature extraction, Keras
-training in Colab, evaluation and export. The FastAPI backend and browser extension are
-other members' modules.
+No real dataset files or processed outputs are committed. The FastAPI backend and browser
+extension are other members' modules and do not exist in this repository; `client/` is an
+isolated reference/compatibility test bed, not extension code.
 
 ## 3. Setup
 
@@ -133,11 +166,25 @@ source .venv/bin/activate
 python -m pip install -r requirements-dev.txt
 ```
 
-- `requirements.txt` - runtime dependencies for Phase 1.
-- `requirements-dev.txt` - adds `pytest` for the test suite.
-- `requirements-train.txt` - adds `tensorflow` for Phase 2 (normally installed in Google
-  Colab, not needed for ingestion). TensorFlow is not installed or tested locally in
-  Phase 1.
+- `requirements.txt` - runtime dependencies for ingestion and bundle inference.
+- `requirements-dev.txt` - adds `pytest` and `mmh3` (used only to cross-check the
+  pure-Python MurmurHash3 implementation in tests; feature extraction itself has no
+  dependency beyond NumPy and the standard library).
+- `requirements-train.txt` - adds `tensorflow` for Phase 2 training (not needed for
+  ingestion or bundle inference). Verified locally with `tensorflow-cpu==2.22.1` /
+  Keras 3.16.0 on Python 3.13; Google Colab already provides TensorFlow. Tests that need
+  TensorFlow are skipped (reported as NOT TESTED) when it is absent.
+
+The isolated TypeScript client reference (Node 26.14.0 / npm 11.21.3 tested, native
+TypeScript type stripping requires a current Node release):
+
+```powershell
+cd client
+npm install
+npm test
+```
+
+`npm install` downloads `@tensorflow/tfjs@4.22.0`; `client/node_modules/` is git-ignored.
 
 ## 4. Datasets and raw layout
 
@@ -409,107 +456,238 @@ Merged reports (`dataset_kind: "merged"`) additionally contain:
 
 Reports contain counts and metadata only and never embed raw message text.
 
-## 9. Proposed model input/output and weight format
+## 9. Phase 2 ? features, model, canonical bundle and verification status
 
-Design contracts for Phase 2 are documented separately:
+Full evidence is in [`docs/phase2_report.md`](docs/phase2_report.md). Contracts are in
+[`docs/model_spec.md`](docs/model_spec.md) and [`docs/weight_format.md`](docs/weight_format.md).
 
-- [`docs/model_spec.md`](docs/model_spec.md) - proposed model: `Dense(1, activation="sigmoid")`
-  logistic regression over a 2048-dim float32 input; 2049 parameters; output `p(scam)` with
-  default threshold 0.5 (to be calibrated on validation). Includes the full
-  `hoaxprotekt-hash-v1` feature spec: NFKC -> lowercase -> ASCII `[a-z0-9]+` tokens ->
-  word unigrams/bigrams (`w1:`/`w2:` keys) -> sublinear TF (`1 + ln(count)`) -> signed
-  MurmurHash3 x86-32 (seed 0) into 2048 buckets (`bucket = h & 0x7FF`, sign `+1` if
-  `h & 1 == 0` else `-1`) -> L2 normalisation -> float32. Also lists planned training
-  settings and Python/JavaScript parity test requirements.
-- [`docs/weight_format.md`](docs/weight_format.md) - canonical JSON model bundle
-  (`format: "hoaxprotekt.linear-model"`, `format_version: 1`, `feature_dim: 2048`,
-  `weights.kernel` length 2048, `weights.bias` scalar, `threshold`, metadata), validation
-  invariants, Keras weight mapping, illustrative TensorFlow.js loading snippet, and the
-  FedAvg client update payload and weighted averaging rule for the Python FastAPI backend.
-  Raw messages and feature vectors are explicitly excluded from the payload.
+**Real training has NOT been performed.** `docs/dataset_approval.json` records
+`approved: false`; no team acceptance of the Phase 1 dataset review exists in the repo.
+The gate is enforced in code (`ai_engine/approval.py`, `scripts/train.py`,
+`ai_engine/training.py`) and in the Colab notebook. Until a valid approval record exists,
+`python scripts/train.py` exits with code `3` and writes no artifacts. No real validation
+or test metrics, trained weights or deployed model bundle exist yet.
 
-The feature extractor, model, weight export and FedAvg helper are **not yet implemented**;
-they are Phase 2 work. This phase defines the contracts so data, extension and backend
-can be built against the same interface.
+### 9.1 Feature extraction (`hoaxprotekt-hash-v1`)
+
+- Implemented identically in `ai_engine/features.py` (Python, pure-Python MurmurHash3
+  x86-32, no extra runtime dependency) and `client/features.ts` (TypeScript/JavaScript).
+- Frozen spec: NFKC + lowercase -> ASCII `[a-z0-9]+` tokens -> unigrams `w1:` and
+  adjacent bigrams `w2:` -> `1 + ln(count)` -> MurmurHash3 x86-32 seed 0 ->
+  `bucket = h & 0x7FF`, sign `+1` iff `h & 1 == 0` -> double-precision accumulation and
+  L2 normalisation -> float32 length 2048.
+- `tests/golden/feature_golden_vectors.json`: 16 shared cases (empty, whitespace,
+  punctuation, single/repeated/mixed-case tokens, URL/email, numbers/currency, accents,
+  emoji, non-Latin zero vector, punctuation-separated bigrams, full-width NFKC, long
+  message, same-bucket collision, collision accumulation). Python and JS vectors are
+  compared bit-for-bit via float32 SHA-256.
+- **Spec inconsistency documented:** because `bucket = h & 0x7FF` includes bit 0 and the
+  sign depends only on `h & 1`, every key in a given bucket has the same sign; opposite-
+  sign collisions within one bucket are mathematically impossible under v1. Tests use
+  same-sign same-bucket collisions (`t40`, `t53`, bucket 748) and the golden metadata
+  records `opposite_sign_collision_possible: false`. The algorithm was not changed.
+- Golden vectors are regenerated by `scripts/build_golden_vectors.py`.
+
+### 9.2 Model and gated training pipeline
+
+- `ai_engine/model.py`: fixed `Input(shape=(2048,), dtype="float32", name="features")` ->
+  `Dense(1, activation="sigmoid", use_bias=True, name="logit")`; kernel `(2048, 1)` +
+  bias `(1,)` = **2,049 parameters**. TensorFlow is imported lazily so ingestion, bundle
+  validation and Python reference inference work without it.
+- `ai_engine/training.py` + `scripts/train.py` + `notebooks/phase2_train_colab.ipynb`:
+  1. approval gate first (`docs/dataset_approval.json` must be valid and match the
+     dataset `quality_report.json` SHA-256); no output is created when blocked;
+  2. processed dataset readiness verification (canonical schema, 0/1 labels, both classes
+     per split, unique IDs, no duplicate-message leakage, normalized.csv consistency);
+  3. separate `hoaxprotekt-hash-v1` feature matrices for train/val/test;
+  4. balanced class weights computed from **train only**;
+  5. deterministic training (seed 42, batch 64, Adam lr candidates `0.01` and `0.001`,
+     max 30 epochs, early stopping patience 3 on `val_loss`, restore best weights); the
+     candidate with the lowest best validation loss is selected;
+  6. threshold tuning on **validation only**: highest threshold on the `0.05..0.95`
+     grid (step `0.01`) with validation recall >= `0.85` (fallback: highest validation F1,
+     tie-break precision then threshold); threshold is frozen;
+  7. **test split evaluated once** with the frozen threshold: accuracy, precision, recall,
+     F1, ROC-AUC, PR-AUC (average precision), confusion matrix, per-category and
+     per-source metrics;
+  8. canonical bundle export, reload into a fresh Keras model, prediction diff check on
+     test inputs (`<= 1e-5`), disk round-trip check, then report/output files under
+     `artifacts/phase2/` (git-ignored).
+- Validation/test/evaluation scripts contain no logic that trains on test data or selects
+  thresholds using test data. Outputs contain counts, metrics and bundle metadata only ?
+  never message text.
+- **No real training has been run.** Only a tiny synthetic integration test (40
+  hand-written rows in a pytest temp directory with a temporary synthetic approval) was
+  executed to verify pipeline mechanics, export and reload. That test is not model-quality
+  evidence and does not touch `dataset/processed/merged`.
+
+### 9.3 Canonical JSON bundle, export, reload and inference
+
+- `ai_engine/bundle.py`: builds/validates/saves/loads the canonical bundle and provides a
+  pure Python reference `predict_probability`; `client/inference.ts` provides the matching
+  JS validator, pure-JS probability and classification rule.
+- Canonical order: `format` (`"hoaxprotekt.linear-model"`), `format_version` (1),
+  `model_type` (`"logistic_regression"`), `feature_spec_version`
+  (`"hoaxprotekt-hash-v1"`), `feature_dim` (2048), `dtype` (`"float32"`), `threshold`,
+  `weights` (`kernel` 2048 finite float32-compatible values first, `bias` scalar second),
+  `metadata` (`round`, `created_by`, `notes`). No separate model version field.
+- Rejects missing/unknown fields, wrong format/version/model/feature spec/dim/dtype,
+  invalid thresholds, NaN/Infinity, strings/bools/nulls in weights, wrong kernel length,
+  duplicate JSON keys (Python strict parser), non-finite or non-JSON metadata values;
+  normalises `-0.0` to `0.0`; never silently repairs malformed bundles.
+- `tests/golden/synthetic_test_bundle.json` + `inference_golden_vectors.json` (11 cases,
+  threshold 0.535, 6 positive / 5 negative) are **synthetic weight fixtures**, not a
+  trained model. They are regenerated by `scripts/build_inference_golden_vectors.py`.
+- Isolated TensorFlow.js compatibility (`client/tests/tfjs_inference.test.ts`) passed:
+  Python golden vs pure JS vs `@tensorflow/tfjs` `Dense(1, sigmoid)` probabilities agree
+  within `1e-5`, labels agree, and malformed bundles are rejected. This does NOT test the
+  actual Chrome extension (its code is not in this repository).
+- Internal checkpoints (`.keras`/`.h5`/SavedModel) are not produced as distributed
+  artifacts and never replace the canonical JSON bundle.
+
+### 9.4 Local verification commands
+
+```powershell
+cd ai-engine
+python -m pytest -q                                  # 239 passed (145 existing + 94 new)
+cd client; npm install; npm test                     # 13 passed (7 feature + 6 TF.js/bundle)
+cd ..
+python scripts/verify_dataset.py                     # dataset readiness PASS; approval NOT APPROVED
+python scripts/train.py                              # exit 3, BLOCKED: no artifacts written
+python scripts/predict.py --bundle tests/golden/synthetic_test_bundle.json --sanity
+```
+
+`scripts/predict.py --text "..."` runs local Python reference inference on any text
+without echoing it; `--sanity` runs the hand-written synthetic examples, which are clearly
+labelled as not real dataset evaluation and not evidence of real-world accuracy.
 
 ## 10. Tests
 
-Tests use only small **hand-written synthetic fixtures** in `tests/fixtures/` (every
-message is prefixed `SYNTHETIC FIXTURE`). They are not real dataset records and must
-never be used as training data. Tests write outputs only to pytest temporary directories.
+Tests use only small **hand-written synthetic fixtures** under `tests/fixtures/` and
+synthetic golden vectors/bundles under `tests/golden/`. They are not real dataset records
+and are never used as training data. Tests write outputs only to pytest temporary
+directories. Real processed data is read only by opt-in local readiness checks (skipped
+if the git-ignored `dataset/processed/merged` is absent) and by `scripts/verify_dataset.py`
+when run manually.
 
 ```powershell
 cd ai-engine
 python -m pytest -q
 ```
 
-Coverage includes:
+**Last local run (Windows, Python 3.13.14, TensorFlow-cpu 2.22.1, Keras 3.16.0): 239
+passed, 0 failed, 0 skipped** (one third-party `anyio` deprecation warning). The 145
+existing Phase 1 tests are preserved unchanged; 94 Phase 2 tests were added:
 
-- `test_labels.py`: default aliases, case/whitespace handling, `spam` unmapped by
-  default, explicit overrides and invalid override rejection.
-- `test_cleaning.py`: empty/missing/unmapped handling, exact duplicate removal (first
-  kept, whitespace-normalised key, case-sensitive), conflicting duplicate labels,
-  provenance, deterministic record ids, input immutability, error cases.
-- `test_splitting.py`: default 70/15/15 with seed 42, ratio validation, stratified class
-  balance, reproducibility, different seed changes assignment, insufficient/one-class
-  datasets raise `SplitError`, row order and input immutability.
-- `test_adapters.py`: generic CSV, UCI (headerless TSV + headed CSV), India SMS, Mendeley
-  SMS phishing (including `smishing` casing and `spam_policy` exclude vs. negative) and
-  fake-job message composition/columns/errors.
-- `test_quality.py`: single-source and merged report schema/counts, warnings, JSON and
-  Markdown files, no raw messages embedded, deterministic reruns.
-- `test_pipeline.py`: end-to-end single-source and merged runs, output files and schemas,
-  split integrity, within-source and cross-source duplicate leakage guards, cross-source
-  label-conflict accounting, excluded audit file, UCI single-class failure without
-  partial output, explicit spam mapping, custom split config, name validation.
-- `test_cli.py`: `ingest` and `merge` success paths and summaries, option validation,
-  label maps, exit code 2 on errors, argparse rejection, module help and
-  `scripts/ingest.py` / `scripts/merge.py` wrappers via subprocess.
+- `test_features.py` (13): hash reference/cross-check with `mmh3`, tokenization/NFKC,
+  shape/dtype/norm/zero vector, manual bucket/sign/sublinear TF, bigrams, collision
+  accumulation, 16 golden vectors bit-for-bit, required input families, matrix shape,
+  type errors.
+- `test_bundle.py` (15): canonical field order and float32 casting, `-0.0` normalisation,
+  bad weights/threshold rejection, full validation mutation matrix (format/version/type/
+  feature spec/dim/dtype/weights/metadata/unknown fields), no-mutation copy, JSON strict
+  parsing (NaN/Infinity/duplicate keys), deterministic save/load round-trip, reference
+  probability/matrix, classification threshold, golden inference vectors, synthetic sanity
+  examples, no `model_version` field.
+- `test_approval.py` (22 collected): missing/unapproved/malformed records, required
+  approver/date fields, stale quality-report hash, wrong dataset, revoked approvals,
+  relative path resolution, status summaries.
+- `test_datasets.py` (11 collected): synthetic processed dataset readiness, cross-split
+  and within-split duplicate leakage, duplicate IDs, invalid/missing labels, empty
+  messages, missing files, schema/split mismatches, normalized.csv mismatch, error messages
+  never leak message text, and a local readiness check for the git-ignored merged dataset
+  (22,809 rows, no leakage, expected counts/hash).
+- `test_metrics.py` (10): grid, known confusion matrix/metrics, inclusive threshold,
+  undefined AUC edge cases, validation-only threshold selection with recall target,
+  fallback to best F1, custom candidates, group metrics, input validation.
+- `test_model.py` (11): fixed Keras architecture/2,049 parameters/weight order/shapes,
+  output range, compile config, architecture rejection of deviations, deterministic seed,
+  canonical export, round-trip load, TensorFlow vs reference inference on golden vectors
+  (`1e-5`), deterministic predictions.
+- `test_training.py` (8): default config, unapproved/missing/stale approval gate with no
+  output written, missing-TensorFlow failure with no output, invalid dataset failure with
+  no output, `scripts/train.py` exit code 3 when blocked, and one tiny synthetic
+  end-to-end training run (temporary approval, 40 synthetic rows, 3 epochs) checking all
+  outputs, report contents, class weights, threshold freeze, test metrics consistency,
+  canonical bundle, reload verification, synthetic sanity separation and absence of
+  message text in artifacts.
+- `test_scripts.py` (4): `predict.py --sanity`/`--text` golden behavior and no input echo,
+  malformed bundle exit code 2, `verify_dataset.py` output counts/approval status.
 
-Last local run (Windows, Python 3.13.14): **145 passed**.
+Client tests (Node 26.14.0, `@tensorflow/tfjs@4.22.0`): **13 passed** ?
+`tests/feature_parity.test.ts` (7 tests, Python/JS golden bit-exact parity, hash checks,
+tokenization, zero vectors, collision property, type errors) and
+`tests/tfjs_inference.test.ts` (6 tests, synthetic bundle canonical fields, TF.js
+architecture/weights, Python golden vs pure JS vs TF.js probabilities within `1e-5`,
+threshold inclusivity, feature validation, malformed bundle rejection).
 
 ## 11. Reproducibility, privacy and hygiene
 
-- Seeds (`random_state=42`), deterministic CSV writing (UTF-8, LF, fixed column order),
-  deterministic report content (no timestamps), and no random sampling outside
-  scikit-learn's seeded split.
-- Input file SHA-256 and library versions are recorded in quality reports.
+- Seeds (`random_state=42` for splits; Python/NumPy/TensorFlow seed 42 for training),
+  deterministic CSV/JSON output (UTF-8, LF, fixed field order, sorted labels/groups), no
+  timestamps in reports, and no random sampling outside seeded operations. Keras training
+  requests deterministic ops where the runtime supports them; exact bitwise repeatability
+  across hardware/backend builds is not guaranteed (probabilities are checked to `1e-5`).
+- Input file SHA-256, quality report SHA-256 and library versions are recorded in reports.
+  The bundle format intentionally has no embedded model version or checksum; report
+  SHA-256 and `format_version`/`feature_spec_version`/`metadata.round` identify lineage.
 - Real raw datasets and processed outputs are kept out of git: `ai-engine/.gitignore`
-  excludes `dataset/raw/*`, `dataset/processed/*` (keeping `.gitkeep`), `.env*`,
-  `kaggle.json`, keys, caches and virtual environments. No real dataset files or
-  processed rows are part of this repository's committed files.
-- Do not include user messages in logs, reports, errors or backend payloads.
-- No synthetic/fabricated rows are added to `dataset/raw/` or `dataset/processed/`.
+  excludes `dataset/raw/*`, `dataset/processed/*` (keeping `.gitkeep`), `artifacts/`,
+  `client/node_modules/`, `.env*`, `kaggle.json`, keys, caches, wheels and virtual
+  environments.
+- No user/dataset message text is placed in logs, reports, errors, predictions CSV or
+  bundle metadata. Reports contain counts, metrics and bundle metadata only; synthetic
+  sanity examples are hand-written and never dataset rows.
+- No synthetic/invented rows are added to `dataset/raw/` or `dataset/processed/`.
+- No git commit or push was performed as part of Phase 2 verification.
 
-## 12. Known limitations and remaining work (Phase 2+)
+## 12. Known limitations, statuses and required next step
 
-1. **No model training yet** (by instruction). Feature extraction (Python + JS), Keras
-   training in Colab, threshold calibration, evaluation, weight export and tests against
-   golden parity vectors are the next step.
-2. **UCI SMS and India SMS are negative-only** under the dataset rules: `spam` is
-   ambiguous and excluded by default, and `ham` is only negative. They cannot be ingested
-   alone (clear `SplitError`); they contribute negative examples through `merge`.
-3. **Label quality is unverified.** No dataset labels have been validated by this module;
-   reports state this explicitly. Public corpus labels are noisy and were collected in
-   different domains (SMS, job postings) from student opportunity scams; domain shift is
-   expected. `fraudulent` job labels and `smishing` labels are source-provided.
-4. **Mendeley overlap:** most Mendeley SMS rows duplicate UCI/India messages (only 1,086
-   of 5,396 Mendeley rows survive the merged dedupe when UCI is first). Keep this in mind
-   when interpreting the merged label distribution and per-source metrics; `smishing` /
-   `ham` labels come from that source and were not checked against the other corpora.
-5. **Strong class imbalance and source mix in the merged data:** 5.6% positive
-   (1,275 / 22,809), and fake-job postings dominate (15,879 of 22,809 rows) with much
-   longer text than SMS (median message length is about 1,868 characters). Plan for class
-   weights / threshold selection on validation and report per-source metrics in Phase 2.
-6. **Categories are broad by default:** merged SMS rows share `sms`, and fake jobs use
-   `job_posting` unless `--job-category-column` is given. Per-category evaluation is
-   limited by the source metadata.
-7. **Feature spec v1 is ASCII-only** (non-Latin scripts produce few/no tokens), has no
-   URL/phone/payment heuristics yet, and parity vectors between Python and JavaScript
-   must still be created and tested in Phase 2.
-8. **Federated learning infrastructure is not implemented here.** The weight format and
-   FedAvg rule are proposed; the FastAPI backend (other member), client update flow,
-   authentication, secure aggregation and differential privacy remain future work.
-9. **Raw files are managed locally, not auto-downloaded.** `dataset/raw/` is populated
-   from the team-provided source files; see [`dataset/README.md`](dataset/README.md) for
-   the layout and label notes.
+**Status summary (details in [`docs/phase2_report.md`](docs/phase2_report.md)):**
+
+| Area | Status |
+| --- | --- |
+| Dataset pipeline | PASS |
+| Feature extraction | PASS |
+| Model training | BLOCKED ? dataset approval not recorded (pipeline/architecture verified on synthetic data only) |
+| Evaluation | BLOCKED ? no real validation/test metrics exist; metric code verified |
+| Export | PASS for canonical bundle mechanics on synthetic bundle; real trained-model export BLOCKED |
+| Inference | PASS for Python reference, Keras reload and isolated TF.js parity on synthetic bundle |
+| Chrome extension compatibility | NOT TESTED ? no extension code in this repository |
+| Federated learning readiness | BLOCKED ? no backend/FedAvg implementation or trained global bundle; contract only |
+
+Limitations:
+
+1. **Dataset approval missing (current blocker).** `docs/dataset_approval.json` is
+   `approved: false`; no `approved_by` / `approved_at` exists. Per `docs/model_spec.md`,
+   training must not start until the team accepts the Phase 1 dataset review. To unblock:
+   record `approved: true`, `approved_by`, `approved_at` (ISO date/time) and keep
+   `quality_report_sha256` matching the current
+   `dataset/processed/merged/quality_report.json`, then run `python scripts/train.py`
+   (or the Colab notebook). If the dataset is regenerated, re-review and update the hash.
+2. **No real evaluation metrics or trained model bundle exist yet.** Do not cite any
+   accuracy/precision/recall for this project until the gated training run produces
+   `artifacts/phase2/training_report.json`. The tiny synthetic pytest training run is a
+   mechanics check only.
+3. **UCI SMS and India SMS are negative-only** under the dataset rules (`spam` excluded
+   by default, `ham` only negative); labels are source-provided and not validated by
+   `ai-engine/`. Public corpus labels are noisy, domains are shifted, the merged data is
+   5.6% positive, and fake-job postings dominate (15,879 rows; median length ~1,868 chars)
+   with broad categories (`sms`, `job_posting` only). Per-source/per-category metrics and
+   limitations must accompany any future results; internship/course/certification
+   subcategories do not exist in the source metadata and were not invented.
+4. **Feature spec v1 is ASCII-only.** Non-Latin scripts produce zero/few tokens; no
+   URL/phone/payment heuristics yet. Opposite-sign collisions within one bucket cannot
+   occur in v1 by construction (bucket parity fixes sign), documented above.
+5. **No Chrome extension or backend code is present here.** Chrome extension
+   compatibility is NOT TESTED; only isolated TS/TF.js reference tests passed. Federated
+   learning readiness is BLOCKED: FastAPI backend, client update flow, FedAvg helper,
+   authentication, secure aggregation and differential privacy are not implemented or
+   tested in this repository.
+6. **TensorFlow dependency footprint.** Training/verification used `tensorflow-cpu`
+   2.22.1 installed in user site-packages; on this machine its protobuf upgrade emitted
+   dependency-conflict warnings for unrelated pre-installed Google packages
+   (`google-ai-generativelanguage`, `grpcio-status`). Use an isolated venv/Colab for
+   training to avoid touching other projects' packages.
+7. **Raw files are managed locally, not auto-downloaded.** See
+   [`dataset/README.md`](dataset/README.md).
