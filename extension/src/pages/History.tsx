@@ -14,7 +14,7 @@ export function History({ items, onBackToDashboard }: HistoryProps) {
         <div>
           <h1 className="editorial-heading page-title">Scan History</h1>
           <p className="page-subtitle">
-            Checked opportunities will be recorded here once scanning is enabled.
+            Local screening summaries stored on this device. No message text is saved.
           </p>
         </div>
       </header>
@@ -36,9 +36,15 @@ export function History({ items, onBackToDashboard }: HistoryProps) {
                   <span className="activity-excerpt">{item.excerpt}</span>
                   <span className="activity-time">{item.timestamp}</span>
                 </div>
-                {item.sourceDomain && (
-                  <p className="activity-meta">{item.sourceDomain}</p>
-                )}
+                <p className="activity-meta">
+                  {item.probability !== undefined
+                    ? `${(item.probability * 100).toFixed(1)}%`
+                    : ''}
+                  {item.threshold !== undefined
+                    ? ` · threshold ${item.threshold}`
+                    : ''}
+                  {item.sourceDomain ? ` · ${item.sourceDomain}` : ''}
+                </p>
               </li>
             ))}
           </ul>

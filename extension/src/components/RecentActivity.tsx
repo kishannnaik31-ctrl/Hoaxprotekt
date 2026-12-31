@@ -8,6 +8,8 @@ interface RecentActivityProps {
 }
 
 export function RecentActivity({ items, onViewAll }: RecentActivityProps) {
+  const visible = items.slice(0, 3);
+
   return (
     <section className="activity-section" aria-labelledby="recent-activity-heading">
       <div className="activity-header">
@@ -25,7 +27,7 @@ export function RecentActivity({ items, onViewAll }: RecentActivityProps) {
         </button>
       </div>
 
-      {items.length === 0 ? (
+      {visible.length === 0 ? (
         <EmptyState
           title="No scans yet"
           description="Your checked opportunities will appear here."
@@ -33,15 +35,19 @@ export function RecentActivity({ items, onViewAll }: RecentActivityProps) {
         />
       ) : (
         <ul className="activity-list">
-          {items.map((item) => (
+          {visible.map((item) => (
             <li key={item.id} className="activity-item">
               <div className="activity-item-top">
                 <span className="activity-excerpt">{item.excerpt}</span>
                 <span className="activity-time">{item.timestamp}</span>
               </div>
-              {item.sourceDomain && (
-                <p className="activity-meta">{item.sourceDomain}</p>
-              )}
+              <p className="activity-meta">
+                {item.probability !== undefined
+                  ? `${(item.probability * 100).toFixed(1)}%`
+                  : ''}
+                {item.probability !== undefined && item.sourceDomain ? ' · ' : ''}
+                {item.sourceDomain ?? ''}
+              </p>
             </li>
           ))}
         </ul>

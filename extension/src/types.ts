@@ -8,5 +8,9 @@ export interface ScanRecord {
   sourceUrl?: string;
   sourceDomain?: string;
   verdict: ScanVerdict;
+  probability?: number;
+  threshold?: number;
+  label?: 0 | 1;
+  modelRound?: number;
   timestamp: string;
 }

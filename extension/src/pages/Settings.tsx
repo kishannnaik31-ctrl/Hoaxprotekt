@@ -45,20 +45,31 @@ export function Settings({ onClose }: SettingsProps) {
           <ul className="settings-list">
             <li>
               <span>
-                When local scanning is enabled in a future phase, selected text
-                will be processed locally in your browser.
+                Selected text is processed locally in your browser using
+                on-device feature extraction and TensorFlow.js inference. Raw
+                text is never sent to the backend or stored in scan history.
               </span>
             </li>
             <li>
               <span>
-                Planned federated model updates share only model updates with the
-                backend—never original messages or raw feature vectors.
+                Local scan history stores screening summaries only (probability,
+                threshold, round, domain, and timestamp) in browser storage on
+                this device.
+              </span>
+            </li>
+            <li>
+              <span>
+                Global model download uses HTTPS from the background service
+                worker and caches the validated model bundle locally.
               </span>
             </li>
           </ul>
           <p className="settings-note">
-            Current build: interface foundation and context menu only. Automatic
-            scanning, local inference, and federated updates are not yet active.
+            Current build: manual context-menu scanning, local feature
+            extraction, TensorFlow.js inference, screening results, local scan
+            history, and global model download are active. Automatic scanning
+            and on-device federated update submission are not yet active (the
+            federated update API client is implemented and unit-tested only).
           </p>
         </section>
 
@@ -78,7 +89,7 @@ export function Settings({ onClose }: SettingsProps) {
               <dd className="meta-value meta-value--mono">V3</dd>
             </div>
             <div className="meta-row">
-              <dt className="meta-key">Planned model</dt>
+              <dt className="meta-key">Model ID</dt>
               <dd className="meta-value meta-value--mono">
                 {EXTENSION_META.modelId}
               </dd>
