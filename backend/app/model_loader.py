@@ -1,7 +1,9 @@
 """Loads the AI team's initial model file into the store at startup."""
 
+import json
 import logging
 from pathlib import Path
+from typing import Any
 
 from pydantic import ValidationError
 
@@ -9,6 +11,16 @@ from app.schemas import ModelBundle
 from app.storage import FederatedStore
 
 logger = logging.getLogger(__name__)
+
+
+def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Build one JSON object, refusing repeated keys instead of keeping the last."""
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate key '{key}'")
+        result[key] = value
+    return result
 
 
 def load_initial_model(store: FederatedStore, path: Path) -> None:
@@ -24,7 +36,10 @@ def load_initial_model(store: FederatedStore, path: Path) -> None:
         return
 
     try:
-        bundle = ModelBundle.model_validate_json(path.read_bytes())
+        content = path.read_bytes()
+        bundle = ModelBundle.model_validate_json(content)
+        # Pydantic silently keeps the last duplicate, so check the raw JSON too.
+        json.loads(content, object_pairs_hook=_reject_duplicate_keys)
         store.set_initial_bundle(bundle)
     except ValidationError as error:
         problems = [

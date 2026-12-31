@@ -26,7 +26,7 @@ models and advancing the round.
 | Model type            | `logistic_regression`                  |
 | Feature specification | `hoaxprotekt-hash-v1`                  |
 | Input                 | 2048 features, `float32`               |
-| Output                | Scam probability, initial threshold 0.5 |
+| Output                | Scam probability, threshold read from the bundle |
 
 Trainable parameters, in order (2049 in total):
 
@@ -94,6 +94,13 @@ python -m pytest
 
 Use `python -m pytest` rather than plain `pytest`, so that Python can find the
 `app` package. Tests use temporary databases and never touch development data.
+
+One test needs the real trained model and is skipped without it. To run it too:
+
+```powershell
+$env:HOAXPROTEKT_TEST_MODEL_PATH = "C:\path\to\model_bundle.json"
+python -m pytest
+```
 
 ## API endpoints
 
@@ -209,39 +216,101 @@ Invoke-RestMethod http://127.0.0.1:8000/federated/update -Method Post -ContentTy
 {
   "format": "hoaxprotekt.linear-model",
   "format_version": 1,
-  "metadata": {
-    "model_id": "hoaxprotekt-logreg-v1",
-    "model_type": "logistic_regression",
-    "round": 0,
-    "created_by": "initialization"
-  },
-  "feature_spec": {
-    "version": "hoaxprotekt-hash-v1",
-    "dimension": 2048,
-    "dtype": "float32"
-  },
-  "decision_threshold": 0.5,
+  "model_type": "logistic_regression",
+  "feature_spec_version": "hoaxprotekt-hash-v1",
+  "feature_dim": 2048,
+  "dtype": "float32",
+  "threshold": 0.22,
   "weights": {
     "kernel": [],
-    "bias": 0.0
+    "bias": -3.4874656200408936
+  },
+  "metadata": {
+    "round": 0,
+    "created_by": "training",
+    "notes": "Phase 2 first linear model; features=hoaxprotekt-hash-v1; threshold selected on validation split"
   }
 }
 ```
 
-A real response always contains 2048 kernel values.
+This is the AI team's canonical bundle, returned with the same fields and values
+as the file that was loaded. A real response always contains 2048 kernel values.
+
+- `threshold` comes from the bundle. The backend has no default for it, and
+  clients must read it from here. Flag a message when its scam probability is
+  greater than or equal to `threshold`.
+- `metadata.created_by` is `training` or `fedavg`. `metadata.notes` is optional
+  and is left out if the bundle has none.
+- The bundle has no `model_id`. That field is only used by the update API and
+  the version and status endpoints.
+- Unknown fields and duplicate JSON keys are rejected.
 
 **Until trained weights exist, this returns HTTP 503 with
 `MODEL_NOT_INITIALIZED`, and so does submitting an update.** The backend never
-invents weights. To provide the
-initial model:
+invents weights.
 
-1. Save the AI team's bundle, in the format above, as
-   `backend/models/initial_model.json`. Its `round` must be `0`.
-2. Restart the server.
+### Load the trained model
+
+The model file is not in Git. Get `model_bundle.json` from the AI team, then:
+
+1. Check that the file is the original one. For the round 0 model, this must
+   print `77515A3B75D59BA80D96D12E4DF3CF21157581702F4ED13B9E514CD8805C9C8E`:
+
+   ```powershell
+   (Get-FileHash C:\path\to\model_bundle.json -Algorithm SHA256).Hash
+   ```
+
+2. Save it as `backend/models/initial_model.json` (create the `models` folder;
+   Git ignores JSON files in it). Or leave it where it is and set its path
+   before starting the server:
+
+   ```powershell
+   $env:HOAXPROTEKT_INITIAL_MODEL_PATH = "C:\path\to\model_bundle.json"
+   ```
+
+3. Start or restart the server. The `round` in the file must be `0`.
 
 The file is validated and imported once. If it is invalid, the reason appears in
 the server log and the endpoint keeps returning 503. After a successful import,
 changing the file has no effect: the stored model is used.
+
+### If the database holds a model in the older layout
+
+Models stored in the older layout (with `feature_spec` and `decision_threshold`)
+are **not compatible** with this version. The server then stops during startup
+with a `ValidationError` for `ModelBundle`. It never converts, resets or deletes
+the database: you decide what happens to it.
+
+To recover, back up first and then start with a new database. Nothing is deleted
+in these steps. If you set `HOAXPROTEKT_DATABASE_PATH`, use that file instead.
+Run them from `backend/`:
+
+1. Stop the server.
+2. Back up the whole data folder. If `data-backup` already exists, use another
+   name here and in step 3:
+
+   ```powershell
+   Copy-Item data data-backup -Recurse -ErrorAction Stop
+   ```
+
+3. Check the backup. Both lines must show the same hash:
+
+   ```powershell
+   Get-FileHash data\hoaxprotekt.db, data-backup\hoaxprotekt.db
+   ```
+
+4. Only if the hashes match, set the old database aside:
+
+   ```powershell
+   Rename-Item data\hoaxprotekt.db hoaxprotekt-old-layout.db
+   ```
+
+5. Follow "Load the trained model" above. The server creates a new database at
+   round 0 and imports the model.
+
+The new database starts with an empty queue. Updates queued in the old one stay
+in the backup and are not carried over. Keep the backup until you are sure
+nobody needs them.
 
 ## Errors
 
@@ -294,9 +363,10 @@ survive restarts. Git ignores this file. For each update it stores the update
 ID, model ID, round, client ID, example count, format and feature versions,
 weights (as `float32`) and time received.
 
-To start again with an empty queue, stop the server and delete the
-`backend/data` folder. This also removes the stored model state, and the initial
-model is imported again at the next start.
+To start again with an empty queue, stop the server, back up the `backend/data`
+folder, and then rename `hoaxprotekt.db` as shown in "If the database holds a
+model in the older layout". The stored model state starts again too, and the
+initial model is imported at the next start.
 
 Optional settings, set in PowerShell before starting the server:
 

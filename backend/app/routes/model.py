@@ -13,6 +13,7 @@ router = APIRouter(prefix="/model", tags=["Global model"])
 @router.get(
     "/current",
     summary="Download the global model",
+    response_model_exclude_unset=True,  # never add fields the bundle lacks
     responses={503: {"model": ErrorResponse, "description": "No model available yet"}},
 )
 def read_current_model(store: StoreDep) -> ModelBundle:

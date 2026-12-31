@@ -107,7 +107,10 @@ class FederatedStore:
             stored = connection.execute(
                 "UPDATE model_state SET bundle_json = ? "
                 "WHERE id = 1 AND bundle_json IS NULL AND current_round = ?",
-                (bundle.model_dump_json(), bundle.metadata.round),
+                (
+                    bundle.model_dump_json(exclude_unset=True),
+                    bundle.metadata.round,
+                ),
             ).rowcount
         if stored != 1:
             raise ValueError(

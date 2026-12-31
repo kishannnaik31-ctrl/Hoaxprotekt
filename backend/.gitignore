@@ -12,6 +12,9 @@ __pycache__/
 .env.*
 !.env.example
 
+# Trained model from the AI team, shared outside Git
+/models/*.json
+
 # Local databases
 data/
 *.db

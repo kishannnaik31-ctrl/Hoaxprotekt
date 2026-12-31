@@ -108,27 +108,34 @@ class FederatedStatusResponse(BaseModel):
 
 
 class ModelMetadata(StrictModel):
-    model_id: Literal[MODEL_ID]
-    model_type: Literal[MODEL_TYPE]
     round: StrictInt = Field(ge=0)
-    created_by: StrictStr = Field(min_length=1, max_length=64)
-
-
-class FeatureSpec(StrictModel):
-    version: Literal[FEATURE_SPEC_VERSION]
-    dimension: Literal[FEATURE_DIMENSION]
-    dtype: Literal[WEIGHT_DTYPE]
+    created_by: Literal["training", "fedavg"]
+    # Optional. Bundles are written with exclude_unset, so missing notes stay
+    # missing instead of becoming an empty string.
+    notes: StrictStr = ""
 
 
 class ModelBundle(StrictModel):
-    """The complete global model that clients download."""
+    """The complete global model, in the AI team's canonical layout.
+
+    It has no model_id: that field belongs to the update API only.
+    """
 
     format: Literal[MODEL_FORMAT]
-    format_version: Literal[FORMAT_VERSION]
-    metadata: ModelMetadata
-    feature_spec: FeatureSpec
-    decision_threshold: float = Field(strict=True, gt=0, lt=1)
+    # Not Literal: Literal[1] would also accept true and 1.0.
+    format_version: StrictInt = Field(ge=FORMAT_VERSION, le=FORMAT_VERSION)
+    model_type: Literal[MODEL_TYPE]
+    feature_spec_version: Literal[FEATURE_SPEC_VERSION]
+    feature_dim: StrictInt = Field(ge=FEATURE_DIMENSION, le=FEATURE_DIMENSION)
+    dtype: Literal[WEIGHT_DTYPE]
+    threshold: float = Field(
+        strict=True,
+        gt=0,
+        lt=1,
+        description="Flag a message when its scam probability is at least this.",
+    )
     weights: Weights
+    metadata: ModelMetadata
 
 
 class ModelVersionResponse(BaseModel):

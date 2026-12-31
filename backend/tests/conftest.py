@@ -51,23 +51,17 @@ def update():
 
 @pytest.fixture
 def bundle():
-    """A correctly shaped model bundle. The weights are test values."""
+    """A bundle in the AI team's canonical layout. The weights are test values."""
     return {
         "format": "hoaxprotekt.linear-model",
         "format_version": 1,
-        "metadata": {
-            "model_id": "hoaxprotekt-logreg-v1",
-            "model_type": "logistic_regression",
-            "round": 0,
-            "created_by": "initialization",
-        },
-        "feature_spec": {
-            "version": "hoaxprotekt-hash-v1",
-            "dimension": 2048,
-            "dtype": "float32",
-        },
-        "decision_threshold": 0.5,
+        "model_type": "logistic_regression",
+        "feature_spec_version": "hoaxprotekt-hash-v1",
+        "feature_dim": 2048,
+        "dtype": "float32",
+        "threshold": 0.35,
         "weights": {"kernel": [0.125] * 2048, "bias": 0.75},
+        "metadata": {"round": 0, "created_by": "training", "notes": "Test values"},
     }
 
 
