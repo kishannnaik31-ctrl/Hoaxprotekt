@@ -25,6 +25,10 @@ const SAMPLE_MESSAGES: SampleMessage[] = [
     text: 'Congratulations! You are selected for a guaranteed remote software internship paying 45,000 per month. No interview required. Pay a refundable Rs 2,500 registration and ID card fee urgently today to confirm your offer letter.',
   },
   {
+    label: 'Fake Certificate Internship',
+    text: 'Exclusive paid internship certificate program! Guaranteed placement after 15 days. Pay Rs 1,500 processing fee today to claim your offer letter immediately. No interview needed.',
+  },
+  {
     label: 'Phishing Alert',
     text: 'URGENT: Your student bank account has been suspended. Click this link immediately and verify your OTP and password within 24 hours to avoid permanent closure.',
   },
@@ -170,7 +174,12 @@ export default function App() {
         )}
 
         <section className="card">
-          <div className="samples-label">Try a sample message:</div>
+          <div className="challenge-box">
+            <strong>Test it yourself:</strong> Pick a fake internship example below, or paste your
+            own suspicious internship offer, WhatsApp message, or real university email to see how
+            the Round 0 model scores it live in your browser.
+          </div>
+          <div className="samples-label">Quick examples:</div>
           <div className="samples-row">
             {SAMPLE_MESSAGES.map((sample) => (
               <button

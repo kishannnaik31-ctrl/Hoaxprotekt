@@ -155,6 +155,21 @@ button, textarea {
   margin-bottom: 8px;
 }
 
+.challenge-box {
+  border-left: 3px solid var(--hp-orange);
+  background: var(--hp-alert-bg);
+  border-radius: 0 6px 6px 0;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--hp-black);
+}
+
+.challenge-box strong {
+  color: var(--hp-black);
+}
+
 .samples-row {
   display: flex;
   flex-wrap: wrap;
