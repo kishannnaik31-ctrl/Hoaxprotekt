@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Copy,
   Cpu,
   ExternalLink,
   Lock,
@@ -12,18 +16,43 @@ import {
   HoaxprotektModelRunner,
   type ScanInferenceResult,
 } from './ai/tfjsRuntime';
-import { FEATURE_DIM, FEATURE_SPEC_VERSION } from './ai/features';
+import {
+  FEATURE_DIM,
+  FEATURE_SPEC_VERSION,
+  HASH_SEED,
+  extractFeatures,
+  murmurHash3X86_32,
+} from './ai/features';
+import type { ModelBundle } from './ai/inference';
 
 interface SampleMessage {
   label: string;
   text: string;
 }
 
+interface FeatureContribution {
+  term: string;
+  bucket: number;
+  contribution: number;
+}
+
+interface LiveProof {
+  tokenCount: number;
+  distinctKeys: number;
+  nonZeroBuckets: number;
+  l2Norm: number;
+  dotProduct: number;
+  bias: number;
+  logit: number;
+  sigmoidCheck: number;
+  topPositive: FeatureContribution[];
+  topNegative: FeatureContribution[];
+}
+
+const FEATURED_FAKE_INTERNSHIP =
+  'Congratulations! You are selected for a guaranteed remote software internship paying 45,000 per month. No interview required. Pay a refundable Rs 2,500 registration and ID card fee urgently today to confirm your offer letter.';
+
 const SAMPLE_MESSAGES: SampleMessage[] = [
-  {
-    label: 'Scam Internship Fee',
-    text: 'Congratulations! You are selected for a guaranteed remote software internship paying 45,000 per month. No interview required. Pay a refundable Rs 2,500 registration and ID card fee urgently today to confirm your offer letter.',
-  },
   {
     label: 'Fake Certificate Internship',
     text: 'Exclusive paid internship certificate program! Guaranteed placement after 15 days. Pay Rs 1,500 processing fee today to claim your offer letter immediately. No interview needed.',
@@ -44,19 +73,107 @@ const SAMPLE_MESSAGES: SampleMessage[] = [
 
 const GITHUB_URL = 'https://github.com/kishannnaik31-ctrl/Hoaxprotekt';
 const BACKEND_DOCS_URL = 'https://hoaxprotekt-backend.onrender.com/docs';
+const TEXT_ENCODER = new TextEncoder();
+
+function computeLiveProof(text: string, bundle: ModelBundle): LiveProof {
+  const normalized = text.normalize('NFKC').toLowerCase();
+  const tokens = normalized.match(/[a-z0-9]+/g) ?? [];
+  const counts = new Map<string, number>();
+  for (let i = 0; i < tokens.length; i += 1) {
+    const uni = `w1:${tokens[i]}`;
+    counts.set(uni, (counts.get(uni) ?? 0) + 1);
+    if (i + 1 < tokens.length) {
+      const bi = `w2:${tokens[i]} ${tokens[i + 1]}`;
+      counts.set(bi, (counts.get(bi) ?? 0) + 1);
+    }
+  }
+
+  const features = extractFeatures(text);
+  let nonZeroBuckets = 0;
+  let normSq = 0;
+  let dotProduct = 0;
+  for (let i = 0; i < FEATURE_DIM; i += 1) {
+    const v = features[i];
+    if (v !== 0) {
+      nonZeroBuckets += 1;
+    }
+    normSq += v * v;
+    dotProduct += v * bundle.weights.kernel[i];
+  }
+
+  const rawNorm = Math.sqrt(
+    Array.from(counts.values()).reduce((sum, c) => {
+      const tf = 1 + Math.log(c);
+      return sum + tf * tf;
+    }, 0),
+  );
+  // Use actual bucket-accumulated L2 norm to match extractFeatures exactly.
+  const bucketAccum = new Float64Array(FEATURE_DIM);
+  const keyInfo: Array<{ key: string; bucket: number; signedTf: number }> = [];
+  for (const [key, count] of counts.entries()) {
+    const hash = murmurHash3X86_32(TEXT_ENCODER.encode(key), HASH_SEED);
+    const bucket = hash & 0x7ff;
+    const sign = (hash & 1) === 0 ? 1 : -1;
+    const signedTf = sign * (1 + Math.log(count));
+    bucketAccum[bucket] += signedTf;
+    keyInfo.push({ key, bucket, signedTf });
+  }
+  let exactNormSq = 0;
+  for (let i = 0; i < FEATURE_DIM; i += 1) {
+    exactNormSq += bucketAccum[i] * bucketAccum[i];
+  }
+  const exactNorm = exactNormSq > 0 ? Math.sqrt(exactNormSq) : rawNorm || 1;
+
+  const contributions: FeatureContribution[] = keyInfo.map(({ key, bucket, signedTf }) => ({
+    term: key.startsWith('w1:') ? key.slice(3) : key.slice(3),
+    bucket,
+    contribution: (signedTf / exactNorm) * bundle.weights.kernel[bucket],
+  }));
+
+  const topPositive = contributions
+    .filter((c) => c.contribution > 0)
+    .sort((a, b) => b.contribution - a.contribution)
+    .slice(0, 5);
+  const topNegative = contributions
+    .filter((c) => c.contribution < 0)
+    .sort((a, b) => a.contribution - b.contribution)
+    .slice(0, 5);
+
+  const bias = bundle.weights.bias;
+  const logit = dotProduct + bias;
+  const sigmoidCheck = 1 / (1 + Math.exp(-logit));
+
+  return {
+    tokenCount: tokens.length,
+    distinctKeys: counts.size,
+    nonZeroBuckets,
+    l2Norm: Math.sqrt(normSq),
+    dotProduct,
+    bias,
+    logit,
+    sigmoidCheck,
+    topPositive,
+    topNegative,
+  };
+}
 
 export default function App() {
   const runnerRef = useRef<HoaxprotektModelRunner | null>(null);
+  const bundleRef = useRef<ModelBundle | null>(null);
   const [modelReady, setModelReady] = useState(false);
+  const [modelSha256, setModelSha256] = useState<string | null>(null);
   const [modelMeta, setModelMeta] = useState<{
     round: number;
     threshold: number;
     createdBy: string;
   } | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [inputText, setInputText] = useState(SAMPLE_MESSAGES[0].text);
+  const [inputText, setInputText] = useState('');
+  const [copied, setCopied] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [result, setResult] = useState<ScanInferenceResult | null>(null);
+  const [proof, setProof] = useState<LiveProof | null>(null);
+  const [showProof, setShowProof] = useState(true);
   const [scanError, setScanError] = useState<string | null>(null);
   const [elapsedMs, setElapsedMs] = useState<number | null>(null);
 
@@ -71,9 +188,16 @@ export default function App() {
         if (!res.ok) {
           throw new Error(`Failed to load model bundle (HTTP ${res.status}).`);
         }
-        const bundle = await res.json();
+        const rawBytes = await res.arrayBuffer();
+        const digestBuffer = await crypto.subtle.digest('SHA-256', rawBytes);
+        const shaHex = Array.from(new Uint8Array(digestBuffer))
+          .map((b) => b.toString(16).padStart(2, '0'))
+          .join('');
+        const bundle = JSON.parse(new TextDecoder().decode(rawBytes));
         const validated = await runner.loadBundle(bundle);
         if (!active) return;
+        bundleRef.current = validated;
+        setModelSha256(shaHex);
         setModelMeta({
           round: validated.metadata.round,
           threshold: validated.threshold,
@@ -99,7 +223,8 @@ export default function App() {
   async function handleScan(textOverride?: string) {
     const text = textOverride ?? inputText;
     const runner = runnerRef.current;
-    if (!runner || !modelReady) return;
+    const bundle = bundleRef.current;
+    if (!runner || !bundle || !modelReady) return;
 
     setScanError(null);
     setScanning(true);
@@ -107,9 +232,11 @@ export default function App() {
     try {
       const inference = await runner.scanText(text);
       setResult(inference);
+      setProof(computeLiveProof(text, bundle));
       setElapsedMs(Math.round(performance.now() - start));
     } catch (err) {
       setResult(null);
+      setProof(null);
       setScanError(
         err instanceof Error ? err.message : 'Local screening failed.',
       );
@@ -123,6 +250,16 @@ export default function App() {
     setScanError(null);
     if (modelReady) {
       void handleScan(sample.text);
+    }
+  }
+
+  async function handleCopyFeatured() {
+    try {
+      await navigator.clipboard.writeText(FEATURED_FAKE_INTERNSHIP);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setInputText(FEATURED_FAKE_INTERNSHIP);
     }
   }
 
@@ -175,11 +312,30 @@ export default function App() {
 
         <section className="card">
           <div className="challenge-box">
-            <strong>Test it yourself:</strong> Pick a fake internship example below, or paste your
-            own suspicious internship offer, WhatsApp message, or real university email to see how
-            the Round 0 model scores it live in your browser.
+            <strong>Try it yourself (Sample Fake Internship):</strong> Copy the suspicious offer
+            below, paste it into the scanner, and click <strong>Scan Locally</strong> — or type
+            any message of your own to inspect the live math underneath.
+            <div className="fake-excerpt">{FEATURED_FAKE_INTERNSHIP}</div>
+            <div className="challenge-actions">
+              <button type="button" className="challenge-btn" onClick={() => void handleCopyFeatured()}>
+                {copied ? <Check size={13} /> : <Copy size={13} />}
+                {copied ? 'Copied!' : 'Copy Sample'}
+              </button>
+              <button
+                type="button"
+                className="challenge-btn"
+                onClick={() => {
+                  setInputText(FEATURED_FAKE_INTERNSHIP);
+                  setScanError(null);
+                  if (modelReady) void handleScan(FEATURED_FAKE_INTERNSHIP);
+                }}
+              >
+                Load &amp; Scan Locally
+              </button>
+            </div>
           </div>
-          <div className="samples-label">Quick examples:</div>
+
+          <div className="samples-label">Or compare with other examples:</div>
           <div className="samples-row">
             {SAMPLE_MESSAGES.map((sample) => (
               <button
@@ -197,7 +353,7 @@ export default function App() {
             className="scanner-input"
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
-            placeholder="Paste an internship offer, course promotion, recruitment message, or SMS to screen locally..."
+            placeholder="Paste the fake internship text above — or any offer, course promotion, or email of your own — then click Scan Locally..."
           />
 
           <div className="actions-row">
@@ -211,6 +367,7 @@ export default function App() {
                 onClick={() => {
                   setInputText('');
                   setResult(null);
+                  setProof(null);
                   setScanError(null);
                 }}
                 disabled={scanning}
@@ -303,6 +460,117 @@ export default function App() {
                 <span className="meta-val">0 bytes</span>
               </div>
             </div>
+
+            {proof && (
+              <>
+                <button
+                  type="button"
+                  className="proof-toggle"
+                  onClick={() => setShowProof((v) => !v)}
+                >
+                  <span>Under the Hood — Live Computation Proof (not hardcoded)</span>
+                  {showProof ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                </button>
+
+                {showProof && (
+                  <div className="proof-panel">
+                    <p className="proof-intro">
+                      Every number below is computed live from your exact input text using{' '}
+                      <strong>MurmurHash3 x86 32-bit</strong> (seed 0) and the verified Round 0
+                      weights loaded in browser memory. Edit a single word above and click{' '}
+                      <strong>Scan Locally</strong> to watch these values change.
+                    </p>
+
+                    <div className="proof-stats">
+                      <div className="proof-stat">
+                        <span className="proof-stat-label">Tokens / N-gram Keys</span>
+                        <span className="proof-stat-value">
+                          {proof.tokenCount} / {proof.distinctKeys}
+                        </span>
+                      </div>
+                      <div className="proof-stat">
+                        <span className="proof-stat-label">Active Buckets</span>
+                        <span className="proof-stat-value">
+                          {proof.nonZeroBuckets} / {FEATURE_DIM}
+                        </span>
+                      </div>
+                      <div className="proof-stat">
+                        <span className="proof-stat-label">L2 Norm</span>
+                        <span className="proof-stat-value">{proof.l2Norm.toFixed(4)}</span>
+                      </div>
+                      <div className="proof-stat">
+                        <span className="proof-stat-label">Dot Product (w · x)</span>
+                        <span className="proof-stat-value">{proof.dotProduct.toFixed(4)}</span>
+                      </div>
+                      <div className="proof-stat">
+                        <span className="proof-stat-label">Bias (b)</span>
+                        <span className="proof-stat-value">{proof.bias.toFixed(4)}</span>
+                      </div>
+                      <div className="proof-stat">
+                        <span className="proof-stat-label">Sigmoid σ(w·x + b)</span>
+                        <span className="proof-stat-value">
+                          {(proof.sigmoidCheck * 100).toFixed(2)}%
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="proof-columns">
+                      <div className="proof-col">
+                        <h4>Top Terms Pushing Score Up</h4>
+                        <div className="chip-list">
+                          {proof.topPositive.length > 0 ? (
+                            proof.topPositive.map((item) => (
+                              <div
+                                key={`pos-${item.term}-${item.bucket}`}
+                                className="contrib-row pos"
+                              >
+                                <span>
+                                  “{item.term}” <small>(#{item.bucket})</small>
+                                </span>
+                                <span className="contrib-val pos">
+                                  +{item.contribution.toFixed(3)}
+                                </span>
+                              </div>
+                            ))
+                          ) : (
+                            <span style={{ color: '#737373' }}>None for this input</span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="proof-col">
+                        <h4>Top Terms Pushing Score Down</h4>
+                        <div className="chip-list">
+                          {proof.topNegative.length > 0 ? (
+                            proof.topNegative.map((item) => (
+                              <div
+                                key={`neg-${item.term}-${item.bucket}`}
+                                className="contrib-row"
+                              >
+                                <span>
+                                  “{item.term}” <small>(#{item.bucket})</small>
+                                </span>
+                                <span className="contrib-val">
+                                  {item.contribution.toFixed(3)}
+                                </span>
+                              </div>
+                            ))
+                          ) : (
+                            <span style={{ color: '#737373' }}>None for this input</span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {modelSha256 && (
+                      <div className="proof-hash">
+                        <strong>Loaded Round 0 SHA-256 (computed live):</strong> {modelSha256}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </>
+            )}
           </section>
         )}
 
@@ -364,3 +632,4 @@ export default function App() {
     </div>
   );
 }
+
