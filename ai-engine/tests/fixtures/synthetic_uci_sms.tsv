@@ -1,0 +1,19 @@
+ham	SYNTHETIC FIXTURE SMS-H01: fictional ham-like message, with a comma.
+ham	SYNTHETIC FIXTURE SMS-H02: fictional ham-like message with "quoted" words.
+ham	SYNTHETIC FIXTURE SMS-H03: fictional ham-like message about a study group.
+ham	SYNTHETIC FIXTURE SMS-H04: fictional ham-like message about a library book.
+ham	SYNTHETIC FIXTURE SMS-H05: fictional ham-like message about a bus timetable.
+ham	SYNTHETIC FIXTURE SMS-H06: fictional ham-like message about a class schedule.
+ham	SYNTHETIC FIXTURE SMS-H07: fictional ham-like message about a football score.
+ham	SYNTHETIC FIXTURE SMS-H08: fictional ham-like message about a family dinner.
+ham	
+ham	SYNTHETIC FIXTURE SMS-H01: fictional ham-like message, with a comma.
+spam	SYNTHETIC FIXTURE SMS-S01: fictional spam-like advertisement for a test product.
+spam	SYNTHETIC FIXTURE SMS-S02: fictional spam-like advertisement for a test product.
+spam	SYNTHETIC FIXTURE SMS-S03: fictional spam-like advertisement for a test product.
+spam	SYNTHETIC FIXTURE SMS-S04: fictional spam-like advertisement for a test product.
+spam	SYNTHETIC FIXTURE SMS-S05: fictional spam-like advertisement for a test product.
+spam	SYNTHETIC FIXTURE SMS-S06: fictional spam-like advertisement for a test product.
+spam	SYNTHETIC FIXTURE SMS-S07: fictional spam-like advertisement for a test product.
+spam	SYNTHETIC FIXTURE SMS-S08: fictional spam-like advertisement for a test product.
+promo	SYNTHETIC FIXTURE SMS-X01: fictional message with an unknown label.

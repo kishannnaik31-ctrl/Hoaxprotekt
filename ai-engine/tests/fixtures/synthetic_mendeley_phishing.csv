@@ -1,0 +1,38 @@
+LABEL,TEXT,URL,EMAIL,PHONE
+ham,SYNTHETIC FIXTURE MEN-H01: fictional ham message number 1 about a study group or timetable.,No,No,No
+ham,SYNTHETIC FIXTURE MEN-H02: fictional ham message number 2 about a study group or timetable.,No,No,No
+ham,SYNTHETIC FIXTURE MEN-H03: fictional ham message number 3 about a study group or timetable.,No,No,No
+ham,SYNTHETIC FIXTURE MEN-H04: fictional ham message number 4 about a study group or timetable.,No,No,No
+ham,SYNTHETIC FIXTURE MEN-H05: fictional ham message number 5 about a study group or timetable.,No,No,No
+ham,SYNTHETIC FIXTURE MEN-H06: fictional ham message number 6 about a study group or timetable.,No,No,No
+ham,SYNTHETIC FIXTURE MEN-H07: fictional ham message number 7 about a study group or timetable.,No,No,No
+ham,SYNTHETIC FIXTURE MEN-H08: fictional ham message number 8 about a study group or timetable.,No,No,No
+ham,SYNTHETIC FIXTURE MEN-H09: fictional ham message number 9 about a study group or timetable.,No,No,No
+ham,SYNTHETIC FIXTURE MEN-H10: fictional ham message number 10 about a study group or timetable.,No,No,No
+ham,SYNTHETIC FIXTURE MEN-H11: fictional ham message number 11 about a study group or timetable.,No,No,No
+ham,SYNTHETIC FIXTURE MEN-H12: fictional ham message number 12 about a study group or timetable.,No,No,No
+ham,SYNTHETIC FIXTURE MEN-H13: fictional ham message number 13 about a study group or timetable.,No,No,No
+ham,SYNTHETIC FIXTURE MEN-H14: fictional ham message number 14 about a study group or timetable.,No,No,No
+ham,SYNTHETIC FIXTURE MEN-H15: fictional ham message number 15 about a study group or timetable.,No,No,No
+ham,SYNTHETIC FIXTURE MEN-H16: fictional ham message number 16 about a study group or timetable.,No,No,No
+smishing,SYNTHETIC FIXTURE MEN-P01: fictional smishing message number 1 asking to verify an account at a fake link.,yes,No,No
+smishing,SYNTHETIC FIXTURE MEN-P02: fictional smishing message number 2 asking to verify an account at a fake link.,yes,No,No
+Smishing,SYNTHETIC FIXTURE MEN-P03: fictional smishing message number 3 asking to verify an account at a fake link.,yes,No,No
+smishing,SYNTHETIC FIXTURE MEN-P04: fictional smishing message number 4 asking to verify an account at a fake link.,yes,No,No
+smishing,SYNTHETIC FIXTURE MEN-P05: fictional smishing message number 5 asking to verify an account at a fake link.,yes,No,No
+Smishing,SYNTHETIC FIXTURE MEN-P06: fictional smishing message number 6 asking to verify an account at a fake link.,yes,No,No
+smishing,SYNTHETIC FIXTURE MEN-P07: fictional smishing message number 7 asking to verify an account at a fake link.,yes,No,No
+smishing,SYNTHETIC FIXTURE MEN-P08: fictional smishing message number 8 asking to verify an account at a fake link.,yes,No,No
+Smishing,SYNTHETIC FIXTURE MEN-P09: fictional smishing message number 9 asking to verify an account at a fake link.,yes,No,No
+smishing,SYNTHETIC FIXTURE MEN-P10: fictional smishing message number 10 asking to verify an account at a fake link.,yes,No,No
+smishing,SYNTHETIC FIXTURE MEN-P11: fictional smishing message number 11 asking to verify an account at a fake link.,yes,No,No
+Smishing,SYNTHETIC FIXTURE MEN-P12: fictional smishing message number 12 asking to verify an account at a fake link.,yes,No,No
+smishing,SYNTHETIC FIXTURE MEN-P13: fictional smishing message number 13 asking to verify an account at a fake link.,yes,No,No
+smishing,SYNTHETIC FIXTURE MEN-P14: fictional smishing message number 14 asking to verify an account at a fake link.,yes,No,No
+Smishing,SYNTHETIC FIXTURE MEN-P15: fictional smishing message number 15 asking to verify an account at a fake link.,yes,No,No
+smishing,SYNTHETIC FIXTURE MEN-P16: fictional smishing message number 16 asking to verify an account at a fake link.,yes,No,No
+SMISHING,,No,No,No
+smishing,  SYNTHETIC FIXTURE MEN-P01: fictional smishing message number 1 asking to verify an account at a fake link.  ,yes,No,No
+spam,SYNTHETIC FIXTURE MEN-S01: fictional ordinary promotional spam about ringtones and downloads.,No,No,yes
+Spam,SYNTHETIC FIXTURE MEN-S02: fictional ordinary promotional spam about a mobile subscription offer.,No,No,yes
+promo,SYNTHETIC FIXTURE MEN-U01: fictional message with an unknown raw label.,No,No,No

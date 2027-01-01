@@ -1,0 +1,6 @@
+# Model-training dependencies (Phase 2; intended for Google Colab or a dedicated training environment)
+# TensorFlow is not required for the Phase 1 ingestion pipeline or bundle inference.
+# Verified with tensorflow-cpu 2.22.1 / Keras 3.16.0 on Python 3.13 (CPU).
+# On a CPU-only machine `pip install tensorflow-cpu==2.22.1` is much smaller than `tensorflow`.
+-r requirements.txt
+tensorflow>=2.16

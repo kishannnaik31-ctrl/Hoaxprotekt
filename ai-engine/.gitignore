@@ -1,0 +1,35 @@
+# Raw datasets must never be committed (licensing, size and privacy reasons)
+dataset/raw/*
+!dataset/raw/.gitkeep
+
+# Generated ingestion outputs contain original message text; never commit them.
+# Re-create them locally from the raw sources with the ingestion CLI.
+dataset/processed/*
+!dataset/processed/.gitkeep
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+build/
+dist/
+.coverage
+htmlcov/
+
+# Local environment / credentials
+.env
+.env.*
+*.pem
+*.key
+kaggle.json
+
+# Phase 2 local training outputs (bundles, reports, predictions). Never commit
+# dataset-derived predictions or generated model artifacts without review.
+artifacts/
+
+# JavaScript/TypeScript client test dependencies
+client/node_modules/
+*.whl

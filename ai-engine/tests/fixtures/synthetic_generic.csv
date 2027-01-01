@@ -1,0 +1,55 @@
+message,label,category
+SYNTHETIC FIXTURE S01: fictional test message describing a scam-style internship offer.,scam,internship
+SYNTHETIC FIXTURE L01: fictional test message describing a legitimate internship opportunity.,legitimate,internship
+SYNTHETIC FIXTURE S02: fictional test message describing a scam-style course offer.,fraud,course
+SYNTHETIC FIXTURE L02: fictional test message describing a legitimate course opportunity.,0,course
+SYNTHETIC FIXTURE S03: fictional test message describing a scam-style certification offer.,1,certification
+SYNTHETIC FIXTURE L03: fictional test message describing a legitimate certification opportunity.,safe,certification
+SYNTHETIC FIXTURE S04: fictional test message describing a scam-style internship offer.,scam,internship
+SYNTHETIC FIXTURE L04: fictional test message describing a legitimate internship opportunity.,legitimate,internship
+SYNTHETIC FIXTURE S05: fictional test message describing a scam-style course offer.,fraud,course
+SYNTHETIC FIXTURE L05: fictional test message describing a legitimate course opportunity.,0,course
+SYNTHETIC FIXTURE S06: fictional test message describing a scam-style certification offer.,1,certification
+SYNTHETIC FIXTURE L06: fictional test message describing a legitimate certification opportunity.,safe,certification
+SYNTHETIC FIXTURE S07: fictional test message describing a scam-style internship offer.,scam,internship
+SYNTHETIC FIXTURE L07: fictional test message describing a legitimate internship opportunity.,legitimate,internship
+SYNTHETIC FIXTURE S08: fictional test message describing a scam-style course offer.,fraud,course
+SYNTHETIC FIXTURE L08: fictional test message describing a legitimate course opportunity.,0,course
+SYNTHETIC FIXTURE S09: fictional test message describing a scam-style certification offer.,1,certification
+SYNTHETIC FIXTURE L09: fictional test message describing a legitimate certification opportunity.,safe,certification
+SYNTHETIC FIXTURE S10: fictional test message describing a scam-style internship offer.,scam,internship
+SYNTHETIC FIXTURE L10: fictional test message describing a legitimate internship opportunity.,legitimate,internship
+SYNTHETIC FIXTURE S11: fictional test message describing a scam-style course offer.,fraud,course
+SYNTHETIC FIXTURE L11: fictional test message describing a legitimate course opportunity.,0,course
+SYNTHETIC FIXTURE S12: fictional test message describing a scam-style certification offer.,1,certification
+SYNTHETIC FIXTURE L12: fictional test message describing a legitimate certification opportunity.,safe,certification
+SYNTHETIC FIXTURE S13: fictional test message describing a scam-style internship offer.,scam,internship
+SYNTHETIC FIXTURE L13: fictional test message describing a legitimate internship opportunity.,legitimate,internship
+SYNTHETIC FIXTURE S14: fictional test message describing a scam-style course offer.,fraud,course
+SYNTHETIC FIXTURE L14: fictional test message describing a legitimate course opportunity.,0,course
+SYNTHETIC FIXTURE S15: fictional test message describing a scam-style certification offer.,1,certification
+SYNTHETIC FIXTURE L15: fictional test message describing a legitimate certification opportunity.,safe,certification
+SYNTHETIC FIXTURE S16: fictional test message describing a scam-style internship offer.,scam,internship
+SYNTHETIC FIXTURE L16: fictional test message describing a legitimate internship opportunity.,legitimate,internship
+SYNTHETIC FIXTURE S17: fictional test message describing a scam-style course offer.,fraud,course
+SYNTHETIC FIXTURE L17: fictional test message describing a legitimate course opportunity.,0,course
+SYNTHETIC FIXTURE S18: fictional test message describing a scam-style certification offer.,1,certification
+SYNTHETIC FIXTURE L18: fictional test message describing a legitimate certification opportunity.,safe,certification
+SYNTHETIC FIXTURE S19: fictional test message describing a scam-style internship offer.,scam,internship
+SYNTHETIC FIXTURE L19: fictional test message describing a legitimate internship opportunity.,legitimate,internship
+SYNTHETIC FIXTURE S20: fictional test message describing a scam-style course offer.,fraud,course
+SYNTHETIC FIXTURE L20: fictional test message describing a legitimate course opportunity.,0,course
+SYNTHETIC FIXTURE S21: fictional test message describing a scam-style certification offer.,1,certification
+SYNTHETIC FIXTURE L21: fictional test message describing a legitimate certification opportunity.,safe,certification
+SYNTHETIC FIXTURE S22: fictional test message describing a scam-style internship offer.,scam,internship
+SYNTHETIC FIXTURE L22: fictional test message describing a legitimate internship opportunity.,legitimate,internship
+SYNTHETIC FIXTURE S23: fictional test message describing a scam-style course offer.,fraud,course
+SYNTHETIC FIXTURE L23: fictional test message describing a legitimate course opportunity.,0,course
+SYNTHETIC FIXTURE S24: fictional test message describing a scam-style certification offer.,1,certification
+SYNTHETIC FIXTURE L24: fictional test message describing a legitimate certification opportunity.,safe,certification
+SYNTHETIC FIXTURE S01: fictional test message describing a scam-style internship offer.,scam,internship
+SYNTHETIC FIXTURE L01: fictional test message describing a legitimate internship opportunity.,scam,internship
+,scam,internship
+   ,legit,course
+SYNTHETIC FIXTURE U01: fictional test message with an ambiguous ordinary-spam label.,spam,course
+SYNTHETIC FIXTURE M01: fictional test message with no label.,,internship

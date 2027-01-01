@@ -1,0 +1,11 @@
+{
+ "schema": "hoaxprotekt.dataset-approval-v1",
+ "approved": true,
+ "approved_by": "Pavan Kumar M.",
+ "approved_at": "2026-12-31T14:37:13+05:30",
+ "revoked": false,
+ "dataset": "dataset/processed/merged",
+ "quality_report_sha256": "1088cb136e2056536a7658e832d530f78df2d792bacce018473acd86ba639ccb",
+ "scope": "Phase 1 dataset review for Phase 2 model training on dataset/processed/merged",
+ "notes": "Approved by Member 1 (Pavan Kumar M.) after Phase 1 dataset review. Known non-blocking caveats to report with Phase 2 metrics: 5.59% positive class imbalance; uci_sms and india_sms contribute label 0 only (mendeley_phishing is the sole SMS positive source); labels are source-provided and unvalidated by ai-engine; 1,981 ambiguous 'spam' rows excluded; Phase 1 dedupe is case-sensitive (17 rows / 8 unique messages, all label 0, 0 label conflicts overlap case-insensitively across splits); 24 rows (all label 0) have no ASCII [a-z0-9] tokens and hash to the zero vector; individual source licence texts are not bundled in the repo (raw/processed files remain git-ignored). If the dataset is regenerated, update quality_report_sha256 after re-review."
+}
