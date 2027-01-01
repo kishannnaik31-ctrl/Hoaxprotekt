@@ -1,11 +1,37 @@
-import { ApiError, HoaxprotektApiClient } from '../api/index.ts';
+import {
+  ApiError,
+  HoaxprotektApiClient,
+  clearClientCredentials,
+  getClientCredentials,
+  saveClientCredentials,
+  toClientConfigSummary,
+  type ClientConfigSummary,
+} from '../api/index.ts';
+import {
+  MODEL_LIFECYCLE_KEYS,
+  activateApprovedCandidate,
+  approveModelCandidate,
+  createModelMeta,
+  discardModelCandidate,
+  getActiveModelMeta,
+  getModelCandidate,
+  getStoredPreviousModel,
+  rollbackToPreviousModel,
+  saveModelCandidate,
+  type ModelStorage,
+  type StoredModelMeta,
+} from '../ai/modelLifecycle.ts';
 import {
   BACKEND_BASE_URL,
   MAX_SCAN_HISTORY,
   isSupportedPageUrl,
+  toCandidateSummary,
+  toPreviousModelSummary,
   toStoredScanOutcome,
   type ExtensionStateSnapshot,
+  type ModelCandidateSummary,
   type ModelStatusSummary,
+  type PreviousModelSummary,
   type RuntimeMessage,
   type SerializedExtensionError,
   type StoredScanOutcome,
@@ -31,7 +57,16 @@ const apiClient = new HoaxprotektApiClient({
 
 const modelRunner = new HoaxprotektModelRunner();
 
-function getModelStatusSummary(): ModelStatusSummary {
+const chromeStorageAdapter: ModelStorage = {
+  get: (keys) => chrome.storage.local.get(keys),
+  set: (items) => chrome.storage.local.set(items),
+  remove: (keys) => chrome.storage.local.remove(keys),
+};
+
+let latestCandidateError: string | null = null;
+let latestClientConfigError: string | null = null;
+
+function getModelStatusSummary(meta: StoredModelMeta | null): ModelStatusSummary {
   const bundle = modelRunner.getLoadedBundle();
   if (!bundle) {
     return {
@@ -40,6 +75,8 @@ function getModelStatusSummary(): ModelStatusSummary {
       threshold: null,
       featureSpecVersion: null,
       createdBy: null,
+      source: null,
+      activatedAt: null,
     };
   }
   return {
@@ -48,6 +85,8 @@ function getModelStatusSummary(): ModelStatusSummary {
     threshold: bundle.threshold,
     featureSpecVersion: bundle.feature_spec_version,
     createdBy: bundle.metadata.created_by,
+    source: meta?.source ?? null,
+    activatedAt: meta?.activatedAt ?? null,
   };
 }
 
@@ -97,6 +136,51 @@ async function readState(): Promise<ExtensionStateSnapshot> {
     STORAGE_KEYS.SCAN_HISTORY,
   ]);
 
+  let modelCandidate: ModelCandidateSummary | null = null;
+  let previousModel: PreviousModelSummary | null = null;
+  let clientConfig: ClientConfigSummary = { configured: false, clientId: null };
+  let candidateError = latestCandidateError;
+  let clientConfigError = latestClientConfigError;
+
+  const activeMeta = await getActiveModelMeta(chromeStorageAdapter);
+
+  try {
+    const credentials = await getClientCredentials(chromeStorageAdapter);
+    apiClient.setClientCredentials(credentials);
+    clientConfig = toClientConfigSummary(credentials);
+  } catch (err) {
+    apiClient.setClientCredentials(null);
+    clientConfig = { configured: false, clientId: null };
+    clientConfigError =
+      err instanceof Error
+        ? err.message
+        : 'Stored client credentials are invalid.';
+  }
+
+  try {
+    const candidate = await getModelCandidate(chromeStorageAdapter);
+    modelCandidate = toCandidateSummary(candidate);
+  } catch (err) {
+    modelCandidate = null;
+    candidateError =
+      err instanceof Error
+        ? err.message
+        : 'Stored candidate model failed validation.';
+  }
+
+  try {
+    const previous = await getStoredPreviousModel(chromeStorageAdapter);
+    previousModel = toPreviousModelSummary(previous);
+  } catch (err) {
+    previousModel = null;
+    if (!candidateError) {
+      candidateError =
+        err instanceof Error
+          ? err.message
+          : 'Stored previous model failed validation.';
+    }
+  }
+
   const latestResult =
     (stored[STORAGE_KEYS.LATEST_RESULT] as StoredScanOutcome | undefined) ??
     null;
@@ -109,7 +193,12 @@ async function readState(): Promise<ExtensionStateSnapshot> {
     : [];
 
   return {
-    modelStatus: getModelStatusSummary(),
+    modelStatus: getModelStatusSummary(activeMeta),
+    previousModel,
+    modelCandidate,
+    candidateError,
+    clientConfig,
+    clientConfigError,
     latestResult,
     latestError,
     history,
@@ -145,10 +234,23 @@ async function loadCachedBundleIfNeeded(): Promise<boolean> {
 }
 
 async function refreshGlobalModel(): Promise<void> {
+  // Never silently overwrite an explicitly activated local candidate model.
+  const currentMeta = await getActiveModelMeta(chromeStorageAdapter);
+  if (currentMeta?.source === 'local_candidate') {
+    const hasActive = await loadCachedBundleIfNeeded();
+    if (hasActive) {
+      latestCandidateError =
+        'Global model refresh skipped because a locally activated model is active. Roll back before applying a global update.';
+      return;
+    }
+  }
+
   const rawBundle = await apiClient.getCurrentModel();
   const validated = await modelRunner.loadBundle(rawBundle);
+  const meta = createModelMeta(validated, 'global');
   await chrome.storage.local.set({
     [STORAGE_KEYS.MODEL_BUNDLE]: validated,
+    [MODEL_LIFECYCLE_KEYS.ACTIVE_META]: meta,
     [STORAGE_KEYS.LATEST_ERROR]: null,
   });
 }
@@ -298,6 +400,132 @@ chrome.runtime.onMessage.addListener((rawMessage, _sender, sendResponse) => {
   if (message.type === 'HOAXPROTEKT_CLEAR_RESULT') {
     void (async () => {
       await chrome.storage.local.remove(STORAGE_KEYS.LATEST_RESULT);
+      sendResponse(await readState());
+    })();
+    return true;
+  }
+
+  if (message.type === 'HOAXPROTEKT_SAVE_CANDIDATE') {
+    void (async () => {
+      try {
+        // Store validated candidate separately; never call modelRunner.loadBundle().
+        await saveModelCandidate(chromeStorageAdapter, message.bundle);
+        latestCandidateError = null;
+      } catch (err) {
+        latestCandidateError =
+          err instanceof Error
+            ? err.message
+            : 'Candidate model bundle failed validation.';
+      }
+      sendResponse(await readState());
+    })();
+    return true;
+  }
+
+  if (message.type === 'HOAXPROTEKT_APPROVE_CANDIDATE') {
+    void (async () => {
+      try {
+        await approveModelCandidate(chromeStorageAdapter);
+        latestCandidateError = null;
+      } catch (err) {
+        latestCandidateError =
+          err instanceof Error
+            ? err.message
+            : 'Could not approve the candidate model.';
+      }
+      sendResponse(await readState());
+    })();
+    return true;
+  }
+
+  if (message.type === 'HOAXPROTEKT_ACTIVATE_CANDIDATE') {
+    void (async () => {
+      try {
+        await activateApprovedCandidate(chromeStorageAdapter, (bundle) =>
+          modelRunner.loadBundle(bundle),
+        );
+        latestCandidateError = null;
+      } catch (err) {
+        latestCandidateError =
+          err instanceof Error
+            ? err.message
+            : 'Could not activate the approved model.';
+      }
+      sendResponse(await readState());
+    })();
+    return true;
+  }
+
+  if (message.type === 'HOAXPROTEKT_ROLLBACK_MODEL') {
+    void (async () => {
+      try {
+        await rollbackToPreviousModel(chromeStorageAdapter, (bundle) =>
+          modelRunner.loadBundle(bundle),
+        );
+        latestCandidateError = null;
+      } catch (err) {
+        latestCandidateError =
+          err instanceof Error
+            ? err.message
+            : 'Could not roll back to the previous model.';
+      }
+      sendResponse(await readState());
+    })();
+    return true;
+  }
+
+  if (message.type === 'HOAXPROTEKT_DISCARD_CANDIDATE') {
+    void (async () => {
+      try {
+        // Removes only hoaxprotekt_candidate_model; never deletes the active model.
+        await discardModelCandidate(chromeStorageAdapter);
+        latestCandidateError = null;
+      } catch (err) {
+        latestCandidateError =
+          err instanceof Error
+            ? err.message
+            : 'Could not discard the candidate model.';
+      }
+      sendResponse(await readState());
+    })();
+    return true;
+  }
+
+  if (message.type === 'HOAXPROTEKT_SAVE_CLIENT_CREDENTIALS') {
+    void (async () => {
+      try {
+        const { credentials } = await saveClientCredentials(
+          chromeStorageAdapter,
+          {
+            clientId: message.clientId,
+            clientToken: message.clientToken,
+          },
+        );
+        apiClient.setClientCredentials(credentials);
+        latestClientConfigError = null;
+      } catch (err) {
+        latestClientConfigError =
+          err instanceof Error
+            ? err.message
+            : 'Could not save client credentials.';
+      }
+      sendResponse(await readState());
+    })();
+    return true;
+  }
+
+  if (message.type === 'HOAXPROTEKT_CLEAR_CLIENT_CREDENTIALS') {
+    void (async () => {
+      try {
+        await clearClientCredentials(chromeStorageAdapter);
+        apiClient.setClientCredentials(null);
+        latestClientConfigError = null;
+      } catch (err) {
+        latestClientConfigError =
+          err instanceof Error
+            ? err.message
+            : 'Could not clear client credentials.';
+      }
       sendResponse(await readState());
     })();
     return true;

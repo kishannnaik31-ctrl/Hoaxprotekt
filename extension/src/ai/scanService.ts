@@ -1,4 +1,12 @@
 import type { ScanVerdict } from '../types.ts';
+import type {
+  ActiveModelSource,
+  CandidateApprovalRecord,
+  CandidateStatus,
+  StoredModelCandidate,
+} from './modelLifecycle.ts';
+import type { ModelBundle } from './inference.ts';
+import type { ClientConfigSummary } from '../api/clientConfig.ts';
 import type { ScanInferenceResult } from './tfjsRuntime.ts';
 
 export const BACKEND_BASE_URL = 'https://hoaxprotekt-backend.onrender.com';
@@ -74,13 +82,69 @@ export interface ModelStatusSummary {
   threshold: number | null;
   featureSpecVersion: string | null;
   createdBy: string | null;
+  source: ActiveModelSource | null;
+  activatedAt: string | null;
+}
+
+export interface PreviousModelSummary {
+  round: number;
+  createdBy: string;
+  threshold: number;
+  featureSpecVersion: string;
+}
+
+export interface ModelCandidateSummary {
+  status: CandidateStatus;
+  submittedAt: string;
+  round: number;
+  createdBy: string;
+  threshold: number;
+  featureSpecVersion: string;
+  approval?: CandidateApprovalRecord;
 }
 
 export interface ExtensionStateSnapshot {
   modelStatus: ModelStatusSummary;
+  previousModel: PreviousModelSummary | null;
+  modelCandidate: ModelCandidateSummary | null;
+  candidateError: string | null;
+  clientConfig: ClientConfigSummary;
+  clientConfigError: string | null;
   latestResult: StoredScanOutcome | null;
   latestError: SerializedExtensionError | null;
   history: StoredScanOutcome[];
+}
+
+export function toCandidateSummary(
+  candidate: StoredModelCandidate | null,
+): ModelCandidateSummary | null {
+  if (!candidate) {
+    return null;
+  }
+
+  return {
+    status: candidate.status,
+    submittedAt: candidate.submittedAt,
+    round: candidate.bundle.metadata.round,
+    createdBy: candidate.bundle.metadata.created_by,
+    threshold: candidate.bundle.threshold,
+    featureSpecVersion: candidate.bundle.feature_spec_version,
+    ...(candidate.approval ? { approval: candidate.approval } : {}),
+  };
+}
+
+export function toPreviousModelSummary(
+  bundle: ModelBundle | null,
+): PreviousModelSummary | null {
+  if (!bundle) {
+    return null;
+  }
+  return {
+    round: bundle.metadata.round,
+    createdBy: bundle.metadata.created_by,
+    threshold: bundle.threshold,
+    featureSpecVersion: bundle.feature_spec_version,
+  };
 }
 
 export function toStoredScanOutcome(
@@ -114,4 +178,15 @@ export type RuntimeMessage =
   | { type: 'HOAXPROTEKT_REFRESH_MODEL' }
   | { type: 'HOAXPROTEKT_CLEAR_ERROR' }
   | { type: 'HOAXPROTEKT_CLEAR_RESULT' }
+  | { type: 'HOAXPROTEKT_SAVE_CANDIDATE'; bundle: unknown }
+  | { type: 'HOAXPROTEKT_APPROVE_CANDIDATE' }
+  | { type: 'HOAXPROTEKT_ACTIVATE_CANDIDATE' }
+  | { type: 'HOAXPROTEKT_DISCARD_CANDIDATE' }
+  | { type: 'HOAXPROTEKT_ROLLBACK_MODEL' }
+  | {
+      type: 'HOAXPROTEKT_SAVE_CLIENT_CREDENTIALS';
+      clientId: string;
+      clientToken: string;
+    }
+  | { type: 'HOAXPROTEKT_CLEAR_CLIENT_CREDENTIALS' }
   | { type: 'HOAXPROTEKT_PING' };

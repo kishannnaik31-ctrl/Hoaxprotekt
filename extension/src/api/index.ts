@@ -3,14 +3,25 @@ export {
   DEFAULT_RETRY_POLICY,
   FEDERATED_CONTRACT,
   HoaxprotektApiClient,
+  buildFederatedUpdatePayload,
+  validateClientCredentials,
   validateFederatedUpdatePayload,
   type ApiClientOptions,
+  type ClientCredentials,
   type FederatedModelWeights,
   type FederatedUpdateAcceptedResult,
   type FederatedUpdatePayload,
   type RetryPolicy,
   type SubmitUpdateOptions,
 } from './client.ts';
+export {
+  CLIENT_CONFIG_STORAGE_KEY,
+  clearClientCredentials,
+  getClientCredentials,
+  saveClientCredentials,
+  toClientConfigSummary,
+  type ClientConfigSummary,
+} from './clientConfig.ts';
 export {
   ApiError,
   BACKEND_ERROR_CODES,

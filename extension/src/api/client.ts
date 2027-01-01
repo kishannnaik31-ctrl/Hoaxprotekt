@@ -1,3 +1,4 @@
+import type { ModelBundle } from '../ai/inference.ts';
 import {
   ApiError,
   BACKEND_ERROR_CODES,
@@ -26,11 +27,14 @@ export const FEDERATED_CONTRACT = {
   MODEL_ID: 'hoaxprotekt-logreg-v1',
   FEATURE_SPEC_VERSION: 'hoaxprotekt-hash-v1',
   KERNEL_LENGTH: 2048,
-  MIN_EXAMPLES: 1,
+  MIN_EXAMPLES: 50,
   MAX_EXAMPLES: 1000,
+  CLIENT_ID_MAX_LENGTH: 64,
   WEIGHT_MIN: -100,
   WEIGHT_MAX: 100,
 } as const;
+
+const CLIENT_ID_PATTERN = /^[A-Za-z0-9._:-]+$/;
 
 const ALLOWED_PAYLOAD_KEYS = new Set([
   'format_version',
@@ -90,6 +94,11 @@ export interface SubmitUpdateOptions {
    * Never serialized into the POST /federated/update HTTP request body.
    */
   updateId?: string;
+  /**
+   * Client Bearer token matching OpenAPI security scheme "Client token"
+   * (sent as `Authorization: Bearer <token>`). Never hardcoded or logged.
+   */
+  clientToken?: string;
 }
 
 export interface FederatedUpdateAcceptedResult<T = unknown> {
@@ -100,12 +109,58 @@ export interface FederatedUpdateAcceptedResult<T = unknown> {
   body: T | null;
 }
 
+export interface ClientCredentials {
+  /** Opaque pseudonymous client ID paired with the client bearer token. */
+  clientId: string;
+  /** Client Bearer token (never hardcoded in source, payloads, or logs). */
+  clientToken: string;
+}
+
 export interface ApiClientOptions {
   baseUrl: string;
   fetchImpl?: typeof fetch;
   retryPolicy?: Partial<RetryPolicy>;
   sleep?: (ms: number) => Promise<void>;
   onErrorRecord?: (record: SafeUpdateErrorRecord) => void;
+  /** Optional in-memory paired client credentials (never embedded in source). */
+  credentials?: ClientCredentials;
+}
+
+/**
+ * Validates that a client ID and bearer token are both present and well-formed.
+ * Never includes the token in error messages.
+ */
+export function validateClientCredentials(
+  credentials: ClientCredentials,
+): ClientCredentials {
+  const clientId =
+    typeof credentials?.clientId === 'string' ? credentials.clientId : '';
+  const clientToken =
+    typeof credentials?.clientToken === 'string'
+      ? credentials.clientToken.trim()
+      : '';
+
+  if (
+    clientId.length < 1 ||
+    clientId.length > FEDERATED_CONTRACT.CLIENT_ID_MAX_LENGTH ||
+    !CLIENT_ID_PATTERN.test(clientId)
+  ) {
+    throw createValidationError(
+      'INVALID_CLIENT_ID',
+      `client_id must be 1-${FEDERATED_CONTRACT.CLIENT_ID_MAX_LENGTH} characters matching ^[A-Za-z0-9._:-]+$ (opaque pseudonymous ID, never personal info).`,
+      API_ENDPOINTS.FEDERATED_UPDATE,
+    );
+  }
+
+  if (clientToken.length === 0) {
+    throw createValidationError(
+      'MISSING_CLIENT_TOKEN',
+      'A client bearer token is required before submitting a federated model update.',
+      API_ENDPOINTS.FEDERATED_UPDATE,
+    );
+  }
+
+  return { clientId, clientToken };
 }
 
 function defaultSleep(ms: number): Promise<void> {
@@ -170,11 +225,13 @@ export function validateFederatedUpdatePayload(
 
   if (
     typeof payload.client_id !== 'string' ||
-    payload.client_id.trim().length === 0
+    payload.client_id.length < 1 ||
+    payload.client_id.length > FEDERATED_CONTRACT.CLIENT_ID_MAX_LENGTH ||
+    !CLIENT_ID_PATTERN.test(payload.client_id)
   ) {
     throw createValidationError(
       'INVALID_CLIENT_ID',
-      'client_id must be a non-empty pseudonymous string.',
+      `client_id must be 1-${FEDERATED_CONTRACT.CLIENT_ID_MAX_LENGTH} characters matching ^[A-Za-z0-9._:-]+$ (opaque pseudonymous ID, never personal info).`,
       endpoint,
     );
   }
@@ -280,6 +337,32 @@ export function validateFederatedUpdatePayload(
 }
 
 /**
+ * Builds a strictly validated POST /federated/update payload from a canonical
+ * ModelBundle (e.g. from local training). Never includes raw text, feature
+ * vectors, or training labels.
+ */
+export function buildFederatedUpdatePayload(
+  bundle: ModelBundle,
+  params: { clientId: string; numExamples: number },
+): FederatedUpdatePayload {
+  const payload: FederatedUpdatePayload = {
+    format_version: FEDERATED_CONTRACT.FORMAT_VERSION,
+    round: bundle.metadata.round,
+    client_id: params.clientId,
+    model_id: FEDERATED_CONTRACT.MODEL_ID,
+    num_examples: params.numExamples,
+    feature_spec_version:
+      bundle.feature_spec_version as 'hoaxprotekt-hash-v1',
+    weights: {
+      kernel: [...bundle.weights.kernel],
+      bias: bundle.weights.bias,
+    },
+  };
+  validateFederatedUpdatePayload(payload);
+  return payload;
+}
+
+/**
  * Produces a non-reversible hex digest of the exact contract fields so
  * rejected updates (422 or DUPLICATE_UPDATE) cannot be resent without storing
  * raw weights.
@@ -378,6 +461,8 @@ export class HoaxprotektApiClient {
   private readonly updateErrorRecords: SafeUpdateErrorRecord[] = [];
   /** Gate preventing repeated update sends while global model is unavailable. */
   private modelUnavailable = false;
+  /** Optional paired client credentials stored strictly in memory. */
+  private credentials: ClientCredentials | null = null;
   private updateSequence = 0;
 
   constructor(options: ApiClientOptions) {
@@ -386,6 +471,15 @@ export class HoaxprotektApiClient {
     this.retryPolicy = { ...DEFAULT_RETRY_POLICY, ...options.retryPolicy };
     this.sleep = options.sleep ?? defaultSleep;
     this.onErrorRecord = options.onErrorRecord;
+    if (options.credentials) {
+      this.credentials = validateClientCredentials(options.credentials);
+    }
+  }
+
+  setClientCredentials(credentials: ClientCredentials | null): void {
+    this.credentials = credentials
+      ? validateClientCredentials(credentials)
+      : null;
   }
 
   getErrorRecords(): readonly SafeUpdateErrorRecord[] {
@@ -577,6 +671,34 @@ export class HoaxprotektApiClient {
       throw caught;
     }
 
+    // Resolve caller-supplied or configured paired client Bearer token.
+    const explicitToken =
+      typeof options?.clientToken === 'string'
+        ? options.clientToken.trim()
+        : '';
+    const clientToken = explicitToken || this.credentials?.clientToken || '';
+
+    if (clientToken.length === 0) {
+      const error = createValidationError(
+        'MISSING_CLIENT_TOKEN',
+        'A client bearer token is required before submitting a federated model update.',
+        API_ENDPOINTS.FEDERATED_UPDATE,
+      );
+      this.recordUpdateError(updateId, error);
+      throw error;
+    }
+
+    // Enforce client_id / token pairing whenever paired credentials are configured.
+    if (this.credentials && payload.client_id !== this.credentials.clientId) {
+      const error = createValidationError(
+        BACKEND_ERROR_CODES.CLIENT_ID_MISMATCH,
+        'Configured client_id does not match the payload client_id.',
+        API_ENDPOINTS.FEDERATED_UPDATE,
+      );
+      this.recordUpdateError(updateId, error);
+      throw error;
+    }
+
     const digest = computeUpdateDigest(payload);
 
     // Never automatically resend a rejected 422 or DUPLICATE_UPDATE request.
@@ -623,6 +745,7 @@ export class HoaxprotektApiClient {
               method: 'POST',
               headers: {
                 'Content-Type': 'application/json',
+                Authorization: `Bearer ${clientToken}`,
               },
               body: JSON.stringify(wireBody),
             },
@@ -696,5 +819,19 @@ export class HoaxprotektApiClient {
         async (response) => (await response.json()) as T,
       ),
     );
+  }
+
+  /** Reads the active global round from GET /federated/status before building an update. */
+  async getCurrentRound(): Promise<number> {
+    const status = await this.getFederatedStatus<Record<string, unknown>>();
+    const round = status?.current_round;
+    if (typeof round !== 'number' || !Number.isInteger(round) || round < 0) {
+      throw createValidationError(
+        'INVALID_ROUND',
+        'Backend federated status did not return a valid non-negative integer current_round.',
+        API_ENDPOINTS.FEDERATED_STATUS,
+      );
+    }
+    return round;
   }
 }

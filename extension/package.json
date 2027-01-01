@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "test": "node --test tests/api/client.test.ts tests/ai/feature_parity.test.ts tests/ai/inference_parity.test.ts tests/ai/scan_workflow.test.ts",
+    "test": "node --test --test-concurrency=1 tests/api/client.test.ts tests/api/client_config.test.ts tests/ai/feature_parity.test.ts tests/ai/inference_parity.test.ts tests/ai/scan_workflow.test.ts tests/ai/training_parity.test.ts tests/ai/local_training.test.ts tests/ai/federated_sgd_trainer.test.ts tests/ai/model_lifecycle.test.ts",
     "preview": "vite preview"
   },
   "dependencies": {

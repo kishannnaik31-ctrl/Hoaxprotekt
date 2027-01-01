@@ -1,5 +1,6 @@
 export const BACKEND_ERROR_CODES = {
   MODEL_NOT_INITIALIZED: 'MODEL_NOT_INITIALIZED',
+  CLIENT_ID_MISMATCH: 'CLIENT_ID_MISMATCH',
   STALE_ROUND: 'STALE_ROUND',
   FUTURE_ROUND: 'FUTURE_ROUND',
   DUPLICATE_UPDATE: 'DUPLICATE_UPDATE',
@@ -427,6 +428,57 @@ export function classifyHttpError(
       isPermanent: false,
       updateRejected: false,
       requiresModelRefresh: true,
+      endpoint,
+      attemptCount,
+    });
+  }
+
+  if (status === 401) {
+    return new ApiError({
+      status: 401,
+      code: parsed.code !== 'UNKNOWN_ERROR' ? parsed.code : 'HTTP_401',
+      reason: 'HTTP_ERROR',
+      userTitle: 'Authentication required',
+      userMessage:
+        'A valid client bearer token is required to submit a federated model update.',
+      isRetryable: false,
+      isTemporary: false,
+      isPermanent: true,
+      updateRejected: true,
+      endpoint,
+      attemptCount,
+    });
+  }
+
+  if (status === 403 && parsed.code === BACKEND_ERROR_CODES.CLIENT_ID_MISMATCH) {
+    return new ApiError({
+      status: 403,
+      code: BACKEND_ERROR_CODES.CLIENT_ID_MISMATCH,
+      reason: 'HTTP_ERROR',
+      userTitle: 'Client ID mismatch',
+      userMessage:
+        'The submitted client ID does not match the client bearer token. Update credentials or client ID before submitting.',
+      isRetryable: false,
+      isTemporary: false,
+      isPermanent: true,
+      updateRejected: true,
+      endpoint,
+      attemptCount,
+    });
+  }
+
+  if (status === 413) {
+    return new ApiError({
+      status: 413,
+      code: parsed.code !== 'UNKNOWN_ERROR' ? parsed.code : 'HTTP_413',
+      reason: 'HTTP_ERROR',
+      userTitle: 'Payload too large',
+      userMessage:
+        'The model update payload exceeded the server size limit and was rejected.',
+      isRetryable: false,
+      isTemporary: false,
+      isPermanent: true,
+      updateRejected: true,
       endpoint,
       attemptCount,
     });

@@ -9,10 +9,13 @@ import {
   MODEL_NOT_INITIALIZED_MESSAGE,
   UPDATE_ACCEPTED_QUEUED_MESSAGE,
   WEIGHT_OUT_OF_RANGE_MESSAGE,
+  buildFederatedUpdatePayload,
   parseBackendErrorBody,
   validateFederatedUpdatePayload,
   type FederatedUpdatePayload,
 } from '../../src/api/index.ts';
+
+const TEST_CLIENT_TOKEN = 'test-client-token';
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -36,7 +39,7 @@ function makeUpdate(
     round: 0,
     client_id: 'client_pseudo_a1b2',
     model_id: 'hoaxprotekt-logreg-v1',
-    num_examples: 10,
+    num_examples: 50,
     feature_spec_version: 'hoaxprotekt-hash-v1',
     weights: {
       kernel: makeKernel(0.01),
@@ -103,7 +106,7 @@ describe('POST /federated/update request validation and wire contract', () => {
     const update = makeUpdate({
       round: 0,
       client_id: 'client_pseudo_a1b2',
-      num_examples: 10,
+      num_examples: 50,
       weights: {
         kernel: fullKernel,
         bias: -0.125,
@@ -125,6 +128,7 @@ describe('POST /federated/update request validation and wire contract', () => {
 
     const result = await client.submitFederatedUpdate(update, {
       updateId: 'upd-client-only-1',
+      clientToken: TEST_CLIENT_TOKEN,
     });
 
     assert.ok(rawRequestBody !== null);
@@ -149,7 +153,7 @@ describe('POST /federated/update request validation and wire contract', () => {
     assert.equal(parsed.round, 0);
     assert.equal(parsed.client_id, 'client_pseudo_a1b2');
     assert.equal(parsed.model_id, 'hoaxprotekt-logreg-v1');
-    assert.equal(parsed.num_examples, 10);
+    assert.equal(parsed.num_examples, 50);
     assert.equal(parsed.feature_spec_version, 'hoaxprotekt-hash-v1');
 
     const weights = parsed.weights as Record<string, unknown>;
@@ -168,7 +172,7 @@ describe('POST /federated/update request validation and wire contract', () => {
     assert.match(result.message, /not complete/i);
   });
 
-  it('accepts num_examples 1 and 1000 and rejects 0, -1, 1001, and fractional values', async () => {
+  it('accepts num_examples 50 and 1000 and rejects 0, 1, 49, -1, 1001, and fractional values', async () => {
     let calls = 0;
     const client = new HoaxprotektApiClient({
       baseUrl: 'http://127.0.0.1:8000',
@@ -179,13 +183,13 @@ describe('POST /federated/update request validation and wire contract', () => {
     });
 
     assert.doesNotThrow(() =>
-      validateFederatedUpdatePayload(makeUpdate({ num_examples: 1 })),
+      validateFederatedUpdatePayload(makeUpdate({ num_examples: 50 })),
     );
     assert.doesNotThrow(() =>
       validateFederatedUpdatePayload(makeUpdate({ num_examples: 1000 })),
     );
 
-    for (const invalidCount of [0, -1, 1001, 10.5, Number.NaN]) {
+    for (const invalidCount of [0, 1, 49, -1, 1001, 50.5, Number.NaN]) {
       await assert.rejects(
         () => client.submitFederatedUpdate(makeUpdate({ num_examples: invalidCount })),
         (err: unknown) =>
@@ -337,7 +341,9 @@ describe('HTTP 202 accepted and queued', () => {
       fetchImpl: async () => new Response(null, { status: 202 }),
     });
 
-    const result = await client.submitFederatedUpdate(makeUpdate());
+    const result = await client.submitFederatedUpdate(makeUpdate(), {
+      clientToken: TEST_CLIENT_TOKEN,
+    });
     assert.equal(result.status, 'accepted_queued');
     assert.equal(result.httpStatus, 202);
     assert.equal(result.aggregationComplete, false);
@@ -382,7 +388,11 @@ describe('HTTP 503 MODEL_NOT_INITIALIZED', () => {
     const update = makeUpdate();
 
     await assert.rejects(
-      () => client.submitFederatedUpdate(update, { updateId: 'upd-503' }),
+      () =>
+        client.submitFederatedUpdate(update, {
+          updateId: 'upd-503',
+          clientToken: TEST_CLIENT_TOKEN,
+        }),
       (err: unknown) =>
         err instanceof ApiError &&
         err.status === 503 &&
@@ -398,7 +408,11 @@ describe('HTTP 503 MODEL_NOT_INITIALIZED', () => {
 
     // Repeated submission while unavailable makes zero HTTP requests.
     await assert.rejects(
-      () => client.submitFederatedUpdate(update, { updateId: 'upd-503' }),
+      () =>
+        client.submitFederatedUpdate(update, {
+          updateId: 'upd-503',
+          clientToken: TEST_CLIENT_TOKEN,
+        }),
       (err: unknown) =>
         err instanceof ApiError &&
         err.code === BACKEND_ERROR_CODES.MODEL_NOT_INITIALIZED &&
@@ -419,7 +433,10 @@ describe('HTTP 503 MODEL_NOT_INITIALIZED', () => {
     assert.equal(modelCalls, 2);
     assert.equal(client.isModelAvailable(), true);
 
-    const queued = await client.submitFederatedUpdate(update, { updateId: 'upd-503' });
+    const queued = await client.submitFederatedUpdate(update, {
+      updateId: 'upd-503',
+      clientToken: TEST_CLIENT_TOKEN,
+    });
     assert.equal(queued.status, 'accepted_queued');
     assert.equal(queued.aggregationComplete, false);
     assert.equal(postCalls, 2);
@@ -465,6 +482,7 @@ describe('HTTP 409 conflict responses', () => {
       () =>
         client.submitFederatedUpdate(makeUpdate({ round: 1 }), {
           updateId: 'upd-stale',
+          clientToken: TEST_CLIENT_TOKEN,
         }),
       (err: unknown) =>
         err instanceof ApiError &&
@@ -484,6 +502,7 @@ describe('HTTP 409 conflict responses', () => {
       () =>
         client.submitFederatedUpdate(makeUpdate({ round: 5 }), {
           updateId: 'upd-future',
+          clientToken: TEST_CLIENT_TOKEN,
         }),
       (err: unknown) =>
         err instanceof ApiError &&
@@ -500,7 +519,11 @@ describe('HTTP 409 conflict responses', () => {
 
     const dupUpdate = makeUpdate({ round: 3 });
     await assert.rejects(
-      () => client.submitFederatedUpdate(dupUpdate, { updateId: 'upd-dup' }),
+      () =>
+        client.submitFederatedUpdate(dupUpdate, {
+          updateId: 'upd-dup',
+          clientToken: TEST_CLIENT_TOKEN,
+        }),
       (err: unknown) =>
         err instanceof ApiError &&
         err.status === 409 &&
@@ -517,7 +540,11 @@ describe('HTTP 409 conflict responses', () => {
 
     // DUPLICATE_UPDATE must NOT be resent.
     await assert.rejects(
-      () => client.submitFederatedUpdate(dupUpdate, { updateId: 'upd-dup' }),
+      () =>
+        client.submitFederatedUpdate(dupUpdate, {
+          updateId: 'upd-dup',
+          clientToken: TEST_CLIENT_TOKEN,
+        }),
       (err: unknown) =>
         err instanceof ApiError &&
         err.code === BACKEND_ERROR_CODES.DUPLICATE_UPDATE &&
@@ -558,7 +585,11 @@ describe('HTTP 422 rejected responses', () => {
     const badUpdate = makeUpdate({ weights: { kernel, bias } });
 
     await assert.rejects(
-      () => client.submitFederatedUpdate(badUpdate, { updateId: 'upd-wor-1' }),
+      () =>
+        client.submitFederatedUpdate(badUpdate, {
+          updateId: 'upd-wor-1',
+          clientToken: TEST_CLIENT_TOKEN,
+        }),
       (err: unknown) =>
         err instanceof ApiError &&
         err.status === 422 &&
@@ -570,7 +601,11 @@ describe('HTTP 422 rejected responses', () => {
     assert.equal(calls, 1);
 
     await assert.rejects(
-      () => client.submitFederatedUpdate(badUpdate, { updateId: 'upd-wor-2' }),
+      () =>
+        client.submitFederatedUpdate(badUpdate, {
+          updateId: 'upd-wor-2',
+          clientToken: TEST_CLIENT_TOKEN,
+        }),
       (err: unknown) =>
         err instanceof ApiError &&
         err.code === BACKEND_ERROR_CODES.WEIGHT_OUT_OF_RANGE &&
@@ -624,6 +659,7 @@ describe('HTTP 422 rejected responses', () => {
       () =>
         client.submitFederatedUpdate(invalidUpdate, {
           updateId: 'upd-invalid-req',
+          clientToken: TEST_CLIENT_TOKEN,
         }),
       (err: unknown) =>
         err instanceof ApiError &&
@@ -643,6 +679,7 @@ describe('HTTP 422 rejected responses', () => {
       () =>
         client.submitFederatedUpdate(invalidUpdate, {
           updateId: 'upd-invalid-req',
+          clientToken: TEST_CLIENT_TOKEN,
         }),
       (err: unknown) =>
         err instanceof ApiError &&
@@ -656,6 +693,7 @@ describe('HTTP 422 rejected responses', () => {
       () =>
         client.submitFederatedUpdate(malformedUpdate, {
           updateId: 'upd-malformed',
+          clientToken: TEST_CLIENT_TOKEN,
         }),
       (err: unknown) =>
         err instanceof ApiError &&
@@ -672,6 +710,7 @@ describe('HTTP 422 rejected responses', () => {
       () =>
         client.submitFederatedUpdate(malformedUpdate, {
           updateId: 'upd-malformed',
+          clientToken: TEST_CLIENT_TOKEN,
         }),
       (err: unknown) =>
         err instanceof ApiError &&
@@ -711,6 +750,7 @@ describe('HTTP 500 INTERNAL_ERROR and concurrency protections', () => {
 
     const result = await client.submitFederatedUpdate(makeUpdate(), {
       updateId: 'upd-500-recover',
+      clientToken: TEST_CLIENT_TOKEN,
     });
 
     assert.equal(result.status, 'accepted_queued');
@@ -739,8 +779,14 @@ describe('HTTP 500 INTERNAL_ERROR and concurrency protections', () => {
 
     const update = makeUpdate();
     const results = await Promise.allSettled([
-      client.submitFederatedUpdate(update, { updateId: 'upd-500-a' }),
-      client.submitFederatedUpdate(update, { updateId: 'upd-500-b' }),
+      client.submitFederatedUpdate(update, {
+        updateId: 'upd-500-a',
+        clientToken: TEST_CLIENT_TOKEN,
+      }),
+      client.submitFederatedUpdate(update, {
+        updateId: 'upd-500-b',
+        clientToken: TEST_CLIENT_TOKEN,
+      }),
     ]);
 
     assert.equal(results[0].status, 'rejected');
@@ -779,5 +825,277 @@ describe('HTTP 500 INTERNAL_ERROR and concurrency protections', () => {
     assert.deepEqual(a, { version: '1.0.0' });
     assert.deepEqual(b, { version: '1.0.0' });
     assert.equal(versionCalls, 1);
+  });
+});
+
+describe('OpenAPI Bearer authentication and payload builder', () => {
+  it('rejects missing or blank clientToken before making any HTTP request', async () => {
+    let calls = 0;
+    const client = new HoaxprotektApiClient({
+      baseUrl: 'https://api.example.test',
+      fetchImpl: async () => {
+        calls += 1;
+        return jsonResponse(202, {});
+      },
+    });
+
+    await assert.rejects(
+      () => client.submitFederatedUpdate(makeUpdate(), { updateId: 'upd-no-tok' }),
+      (err: unknown) =>
+        err instanceof ApiError &&
+        err.code === 'MISSING_CLIENT_TOKEN' &&
+        err.reason === 'VALIDATION_ERROR' &&
+        err.isRetryable === false,
+    );
+
+    await assert.rejects(
+      () =>
+        client.submitFederatedUpdate(makeUpdate(), {
+          updateId: 'upd-blank-tok',
+          clientToken: '   ',
+        }),
+      (err: unknown) =>
+        err instanceof ApiError && err.code === 'MISSING_CLIENT_TOKEN',
+    );
+    assert.equal(calls, 0);
+  });
+
+  it('sends Authorization: Bearer <token> header only and never includes token in body or logs', async () => {
+    let capturedAuth: string | null = null;
+    let capturedBody = '';
+    const secretToken = 'secret-client-bearer-xyz-987';
+
+    const client = new HoaxprotektApiClient({
+      baseUrl: 'https://api.example.test',
+      fetchImpl: async (_input, init) => {
+        const headers = init?.headers as Record<string, string>;
+        capturedAuth = headers.Authorization ?? null;
+        capturedBody = String(init?.body ?? '');
+        return jsonResponse(202, {
+          status: 'accepted',
+          update_id: 'srv-upd-1',
+          model_id: 'hoaxprotekt-logreg-v1',
+          round: 0,
+          message: 'Update queued for aggregation.',
+        });
+      },
+    });
+
+    const result = await client.submitFederatedUpdate(makeUpdate(), {
+      updateId: 'upd-auth-ok',
+      clientToken: secretToken,
+    });
+
+    assert.equal(capturedAuth, `Bearer ${secretToken}`);
+    assert.equal(capturedBody.includes(secretToken), false);
+    assert.equal(result.status, 'accepted_queued');
+    assert.equal(result.httpStatus, 202);
+    assert.equal(result.aggregationComplete, false);
+    assert.deepEqual(result.body, {
+      status: 'accepted',
+      update_id: 'srv-upd-1',
+      model_id: 'hoaxprotekt-logreg-v1',
+      round: 0,
+      message: 'Update queued for aggregation.',
+    });
+  });
+
+  it('handles HTTP 401 authentication failure and HTTP 413 payload too large without retrying or leaking token', async () => {
+    let calls = 0;
+    const secretToken = 'wrong-token-do-not-log-555';
+    const responses = [
+      jsonResponse(401, {
+        code: 'UNAUTHORIZED',
+        message: 'Missing or invalid token',
+      }),
+      jsonResponse(413, {
+        code: 'PAYLOAD_TOO_LARGE',
+        message: 'Request body exceeds limit',
+      }),
+    ];
+
+    const client = new HoaxprotektApiClient({
+      baseUrl: 'https://api.example.test',
+      retryPolicy: { maxRetries: 3, baseDelayMs: 5, maxDelayMs: 20 },
+      sleep: async () => {},
+      fetchImpl: async () => {
+        const res = responses[calls];
+        calls += 1;
+        return res;
+      },
+    });
+
+    await assert.rejects(
+      () =>
+        client.submitFederatedUpdate(makeUpdate(), {
+          updateId: 'upd-401',
+          clientToken: secretToken,
+        }),
+      (err: unknown) =>
+        err instanceof ApiError &&
+        err.status === 401 &&
+        err.isRetryable === false &&
+        err.updateRejected === true,
+    );
+    assert.equal(calls, 1);
+
+    await assert.rejects(
+      () =>
+        client.submitFederatedUpdate(makeUpdate({ round: 1 }), {
+          updateId: 'upd-413',
+          clientToken: secretToken,
+        }),
+      (err: unknown) =>
+        err instanceof ApiError &&
+        err.status === 413 &&
+        err.isRetryable === false &&
+        err.updateRejected === true,
+    );
+    assert.equal(calls, 2);
+    assert.equal(JSON.stringify(client.getErrorRecords()).includes(secretToken), false);
+  });
+
+  it('handles HTTP 403 CLIENT_ID_MISMATCH safely without retrying or leaking token', async () => {
+    let calls = 0;
+    const secretToken = 'secret-mismatch-token-321';
+
+    const client = new HoaxprotektApiClient({
+      baseUrl: 'https://api.example.test',
+      retryPolicy: { maxRetries: 3, baseDelayMs: 5, maxDelayMs: 20 },
+      sleep: async () => {},
+      fetchImpl: async () => {
+        calls += 1;
+        return jsonResponse(403, {
+          code: 'CLIENT_ID_MISMATCH',
+          message: 'client_id does not match the bearer token',
+        });
+      },
+    });
+
+    await assert.rejects(
+      () =>
+        client.submitFederatedUpdate(makeUpdate({ client_id: 'client_wrong' }), {
+          updateId: 'upd-403-mismatch',
+          clientToken: secretToken,
+        }),
+      (err: unknown) =>
+        err instanceof ApiError &&
+        err.status === 403 &&
+        err.code === BACKEND_ERROR_CODES.CLIENT_ID_MISMATCH &&
+        err.isRetryable === false &&
+        err.isPermanent === true &&
+        err.updateRejected === true,
+    );
+    assert.equal(calls, 1);
+    assert.equal(JSON.stringify(client.getErrorRecords()).includes(secretToken), false);
+  });
+
+  it('enforces OpenAPI client_id pattern and maxLength 64', () => {
+    assert.doesNotThrow(() =>
+      validateFederatedUpdatePayload(
+        makeUpdate({ client_id: 'client_A.01:dev-9' }),
+      ),
+    );
+    for (const badId of [
+      'user@example.com',
+      'client with spaces',
+      'a'.repeat(65),
+    ]) {
+      assert.throws(
+        () => validateFederatedUpdatePayload(makeUpdate({ client_id: badId })),
+        (err: unknown) =>
+          err instanceof ApiError && err.code === 'INVALID_CLIENT_ID',
+      );
+    }
+  });
+
+  it('buildFederatedUpdatePayload constructs a valid update from a ModelBundle with no raw text or features', () => {
+    const payload = buildFederatedUpdatePayload(
+      {
+        format: 'hoaxprotekt.linear-model',
+        format_version: 1,
+        model_type: 'logistic_regression',
+        feature_spec_version: 'hoaxprotekt-hash-v1',
+        feature_dim: 2048,
+        dtype: 'float32',
+        threshold: 0.22,
+        weights: { kernel: makeKernel(0.02), bias: -0.5 },
+        metadata: { round: 0, created_by: 'training' },
+      },
+      { clientId: 'client_pseudo_01', numExamples: 50 },
+    );
+
+    assert.deepEqual(Object.keys(payload).sort(), [
+      'client_id',
+      'feature_spec_version',
+      'format_version',
+      'model_id',
+      'num_examples',
+      'round',
+      'weights',
+    ]);
+    assert.equal(payload.round, 0);
+    assert.equal(payload.num_examples, 50);
+    assert.equal(payload.weights.kernel.length, 2048);
+    assert.equal(payload.weights.bias, -0.5);
+  });
+
+  it('enforces client_id/token pairing, retries HTTP 429, reads current round, and excludes aggregate endpoint', async () => {
+    assert.equal(
+      Object.values(API_ENDPOINTS).some((ep) => ep.includes('aggregate')),
+      false,
+    );
+
+    let calls = 0;
+    const client = new HoaxprotektApiClient({
+      baseUrl: 'https://api.example.test',
+      retryPolicy: { maxRetries: 2, baseDelayMs: 5, maxDelayMs: 20 },
+      sleep: async () => {},
+      credentials: {
+        clientId: 'client_paired_01',
+        clientToken: 'paired-secret-token-xyz',
+      },
+      fetchImpl: async (input) => {
+        calls += 1;
+        if (String(input).endsWith(API_ENDPOINTS.FEDERATED_STATUS)) {
+          return jsonResponse(200, { current_round: 0 });
+        }
+        if (calls === 2) {
+          return jsonResponse(429, {
+            code: 'RATE_LIMITED',
+            message: 'Too many requests',
+          });
+        }
+        return jsonResponse(202, { status: 'accepted' });
+      },
+    });
+
+    // Mismatched client_id blocked locally before any HTTP call.
+    await assert.rejects(
+      () => client.submitFederatedUpdate(makeUpdate({ client_id: 'other_client' })),
+      (err: unknown) =>
+        err instanceof ApiError &&
+        err.code === BACKEND_ERROR_CODES.CLIENT_ID_MISMATCH &&
+        err.reason === 'VALIDATION_ERROR' &&
+        err.isRetryable === false,
+    );
+    assert.equal(calls, 0);
+
+    // Current round retrieval.
+    const round = await client.getCurrentRound();
+    assert.equal(round, 0);
+    assert.equal(calls, 1);
+
+    // Matching client_id retries 429 once and succeeds with 202.
+    const res = await client.submitFederatedUpdate(
+      makeUpdate({ round, client_id: 'client_paired_01', num_examples: 50 }),
+    );
+    assert.equal(res.status, 'accepted_queued');
+    assert.equal(res.httpStatus, 202);
+    assert.equal(calls, 3);
+    assert.equal(
+      JSON.stringify(client.getErrorRecords()).includes('paired-secret-token-xyz'),
+      false,
+    );
   });
 });
