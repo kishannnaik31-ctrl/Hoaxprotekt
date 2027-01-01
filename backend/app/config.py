@@ -3,6 +3,7 @@
 import math
 import os
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -29,6 +30,8 @@ FORMAT_VERSION = 1
 FEATURE_SPEC_VERSION = "hoaxprotekt-hash-v1"
 FEATURE_DIMENSION = 2048
 WEIGHT_DTYPE = "float32"
+CLIENT_ID_PATTERN = r"^[A-Za-z0-9._:-]+$"
+CLIENT_ID_MAX_LENGTH = 64
 
 # The round 0 model file that the AI team delivered.
 INITIAL_MODEL_SHA256 = (
@@ -38,6 +41,27 @@ INITIAL_MODEL_SHA256 = (
 # --- Settings ----------------------------------------------------------------
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
+
+
+def _read_client_tokens(production: bool) -> dict[str, str]:
+    """Read client_id=hash pairs. Errors never repeat a value: it may be secret."""
+    variable, old = "HOAXPROTEKT_CLIENT_TOKENS", "HOAXPROTEKT_CLIENT_TOKEN_HASHES"
+    text = os.environ.get(variable, "").strip()
+    if not text:
+        # The old variable does not say which client a token belongs to.
+        if production and os.environ.get(old, "").strip():
+            raise ValueError(f"{old} is no longer used. Set {variable} instead")
+        return {}
+    tokens: dict[str, str] = {}
+    for pair in text.split(","):
+        client_id, separator, token_hash = pair.partition("=")
+        client_id = client_id.strip()
+        if not separator:
+            raise ValueError(f"{variable} must be client_id=hash pairs with commas")
+        if client_id in tokens:
+            raise ValueError(f"{variable} contains the same client_id twice")
+        tokens[client_id] = token_hash.strip().lower()
+    return tokens
 
 
 def _read_hashes(variable: str) -> frozenset[str]:
@@ -87,8 +111,8 @@ class Settings:
     max_abs_weight: float = 100.0
     min_clients: int = 3
     # SHA-256 hashes of the accepted tokens. Without any, every request is refused.
-    # Hidden from repr() so that they never reach a log.
-    client_token_hashes: frozenset[str] = field(default=frozenset(), repr=False)
+    # Hidden from repr() so that they never reach a log. Each client ID has one token.
+    client_tokens: Mapping[str, str] = field(default_factory=dict, repr=False)
     operator_token_hashes: frozenset[str] = field(default=frozenset(), repr=False)
     max_body_bytes: int = 128 * 1024
     # Requests per minute: POST per token, model and status GET per IP address.
@@ -116,20 +140,29 @@ class Settings:
         if min(self.max_body_bytes, self.write_rate_limit, self.read_rate_limit) < 1:
             raise ValueError("the size and rate limits must be at least 1")
         # Never repeat the value: it could be a real token pasted by mistake.
-        for token_hash in self.client_token_hashes | self.operator_token_hashes:
+        client_hashes = set(self.client_tokens.values())
+        for token_hash in client_hashes | self.operator_token_hashes:
             if not re.fullmatch("[0-9a-f]{64}", token_hash):
                 raise ValueError("a token hash is not a SHA-256 value")
-        if self.client_token_hashes & self.operator_token_hashes:
+        for client_id in self.client_tokens:
+            if len(client_id) > CLIENT_ID_MAX_LENGTH or not re.fullmatch(
+                CLIENT_ID_PATTERN, client_id
+            ):
+                raise ValueError("a client token has an invalid client_id")
+        if len(client_hashes) < len(self.client_tokens):
+            raise ValueError("two client IDs must not share one token")
+        if client_hashes & self.operator_token_hashes:
             raise ValueError("a client token must not also be an operator token")
 
     @classmethod
     def from_env(cls) -> "Settings":
         """Read HOAXPROTEKT_* environment variables, falling back to defaults."""
+        production = _read_production()
         return cls(
             database_path=Path(
                 os.environ.get("HOAXPROTEKT_DATABASE_PATH", cls.database_path)
             ),
-            production=_read_production(),
+            production=production,
             database_url=os.environ.get("HOAXPROTEKT_DATABASE_URL", "").strip() or None,
             initial_model_path=Path(
                 os.environ.get("HOAXPROTEKT_INITIAL_MODEL_PATH", cls.initial_model_path)
@@ -148,7 +181,7 @@ class Settings:
             min_clients=int(
                 os.environ.get("HOAXPROTEKT_MIN_CLIENTS", cls.min_clients)
             ),
-            client_token_hashes=_read_hashes("HOAXPROTEKT_CLIENT_TOKEN_HASHES"),
+            client_tokens=_read_client_tokens(production),
             operator_token_hashes=_read_hashes("HOAXPROTEKT_OPERATOR_TOKEN_HASHES"),
             max_body_bytes=int(
                 os.environ.get("HOAXPROTEKT_MAX_BODY_BYTES", cls.max_body_bytes)

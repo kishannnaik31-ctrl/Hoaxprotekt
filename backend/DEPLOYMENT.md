@@ -1,7 +1,19 @@
 # Deploy the backend on Render
 
-**Status: prepared, not deployed.** The commands below were tried on Linux with
-Python 3.14.4 and PostgreSQL 16, but not on Render itself.
+**Status: deployed on Render's free plan since 31 December 2026**, at
+https://hoaxprotekt-backend.onrender.com, with PostgreSQL 16 and the round 0 model. The
+free database expires on **30 January 2027**.
+
+| Tested on the live server                          | Not tested there yet         |
+| -------------------------------------------------- | ---------------------------- |
+| HTTPS, `/health`, model and status endpoints       | A real client update         |
+| Round 0 has exactly the AI team's weights          | A real aggregation           |
+| The model is still there after a restart           | The HTTP 403 for a wrong `client_id` |
+| Missing and made-up tokens are refused (HTTP 401)  | Restoring a backup           |
+
+The live server runs commit `2a32422`. It accepts every valid client token for every
+client ID until a version with `HOAXPROTEKT_CLIENT_TOKENS` is deployed. Update this
+section after every deployment.
 
 ## How production differs
 
@@ -44,7 +56,7 @@ Environment variables:
 | ----------------------------------- | ---------------------------------------------- | ------ |
 | `PYTHON_VERSION`                    | `3.14.4`                                       | No     |
 | `HOAXPROTEKT_DATABASE_URL`          | The database's **internal** URL                | Yes    |
-| `HOAXPROTEKT_CLIENT_TOKEN_HASHES`   | One hash per tester, separated by commas       | Yes    |
+| `HOAXPROTEKT_CLIENT_TOKENS`         | `client-1=<hash>,client-2=<hash>,client-3=<hash>` | Yes |
 | `HOAXPROTEKT_OPERATOR_TOKEN_HASHES` | The operator's hash                            | Yes    |
 | `HOAXPROTEKT_INITIAL_MODEL_PATH`    | `/etc/secrets/model_bundle.json`               | No     |
 | `FORWARDED_ALLOW_IPS`               | `none` (trust no forwarded addresses)          | No     |
@@ -66,8 +78,8 @@ Environment variables:
    ```
 
 2. Add it in Render as a **secret file** named `model_bundle.json`. Never add it to
-   Git. If the content is pasted, keep the empty last line: the file ends with a line
-   break, and without it the checksum is different.
+   Git. Render can remove the line break at the end of the file, which changes the
+   checksum. See "If the checksum of the secret file is wrong" below.
 3. Create a permission that ends in two hours, and set the printed value as
    `HOAXPROTEKT_FIRST_INSTALL_UNTIL`. It can be at most 24 hours ahead:
 
@@ -83,8 +95,29 @@ Environment variables:
 6. Remove `HOAXPROTEKT_FIRST_INSTALL_UNTIL`. From now on, the secret file is not read
    any more.
 
-If the log says that the file is not the expected one, upload it again. Do not change
-the expected checksum to make the error disappear.
+### If the checksum of the secret file is wrong
+
+The server then stops and the log says `is not the expected file`. Nothing is imported.
+**Do not change the expected checksum** to make the error disappear.
+
+This happened in the first deployment on 31 December 2026. The model file ends with a
+line break, and Render had removed it from the pasted secret file. The weights were
+correct, but the checksum of the file was different. It was solved like this:
+
+1. Be sure that the missing line break is the only difference. The log shows the
+   checksum that the server found. For the round 0 file without its line break, it
+   starts with `c9a75557`. For any other value, upload the file again.
+2. For the installation only, use this start command. It writes a copy with the line
+   break:
+
+   ```
+   { cat /etc/secrets/model_bundle.json; echo; } > /tmp/model_bundle.json && uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1
+   ```
+
+3. Set `HOAXPROTEKT_INITIAL_MODEL_PATH` to `/tmp/model_bundle.json` and deploy. The
+   server still checks the copy against the original checksum.
+4. After the import, put the normal start command and `/etc/secrets/model_bundle.json`
+   back, remove `HOAXPROTEKT_FIRST_INSTALL_UNTIL` and deploy again.
 
 `HOAXPROTEKT_INITIAL_MODEL_SHA256` exists only for a **new** round 0 model that the AI
 team officially releases for a new database.
@@ -96,6 +129,55 @@ new version keeps them and never imports the round 0 file again.
 
 During a new deployment, Render can briefly run the old and the new server together.
 That is safe: updates and aggregations lock the same row in the database.
+
+## Change from HOAXPROTEKT_CLIENT_TOKEN_HASHES to HOAXPROTEKT_CLIENT_TOKENS
+
+Older versions accepted every token for every client ID. The new version needs
+`HOAXPROTEKT_CLIENT_TOKENS` and does not start with only the old variable. The tokens
+themselves stay the same.
+
+1. Check that `/federated/status` shows no waiting updates. Updates that an older
+   version accepted are still counted, whoever sent them. If there are finished rounds
+   or waiting updates, make a backup first.
+2. In Render, add `HOAXPROTEKT_CLIENT_TOKENS`. The format is in the README under "Access
+   tokens". Keep the old variable: the old version still needs it, and ignores the new
+   one. Use **Save only**, so that nothing is deployed yet.
+3. Deploy the new version manually.
+4. Check `/health`, `/model/version` (the same round as before) and that
+   `POST /federated/update` without a token returns 401. The log must not contain
+   `HOAXPROTEKT_CLIENT_TOKENS is not set`. Look at `/federated/status` again: the old
+   version can still accept updates while the new one starts.
+5. Tell every tester their client ID. Other IDs now get HTTP 403.
+6. Remove the old variable once you are sure that you will not go back.
+
+If the server does not start, the last lines of its log name the broken rule, never the
+value. Render keeps the previous version running if a new one fails to start.
+
+### Go back to the version before this change
+
+**Going back brings the security problem back:** one token works for every client ID
+again, so one person can count as several clients. Do it only if the new version does
+not work, and only for a short time.
+
+There are two ways:
+
+- **Render's Rollback button.** Choose the deployment from **31 December 2026, 7:33 PM**
+  (India time), which is known to work. Do not choose the one from 7:30 PM: it has the
+  temporary start command of the first installation. Render uses the environment
+  variables and the start command of the chosen deployment, also if the old variable
+  was removed since. The saved settings do not change, and the next normal deployment
+  uses them again.
+- **Deploy commit `2a32422` manually.** This uses the variables that are saved now, so
+  `HOAXPROTEKT_CLIENT_TOKEN_HASHES` must still be set. Without it, the server starts
+  but refuses every update.
+
+Neither way changes the database: the round, the model and the waiting updates stay.
+
+**Before the next aggregation, review the waiting updates.** Updates that were accepted
+while the old version was running stay in the queue and count, also after the new
+version is back. The server does not store which token sent an update, so the database
+cannot show whether the sender was the right one. Compare the client IDs and times with
+what each tester says they sent. If anything is unclear, do not aggregate.
 
 ## If the server says that there is no global model
 
@@ -132,6 +214,27 @@ Render stops sending requests to a server after 15 seconds of failed checks and 
 it after 60 seconds. If the database is down for longer, the server cannot start until
 it is back. Render then retries or needs a manual deployment.
 
+## Cold starts and temporary 502 errors
+
+A free web service stops after about 15 minutes without requests. The next request
+starts it again. On 1 January 2027 this took about 20 seconds, and some requests before
+that got HTTP 502 at once, with an HTML page instead of JSON. Render says that it takes
+about one minute. Nothing is lost: the data is in PostgreSQL.
+
+Clients such as the extension should:
+
+- Treat 502, 503, 504, timeouts and answers that are not JSON as temporary. Wait and try
+  again after about 5, 10, 20 and 40 seconds, each with a small random difference, and
+  then stop until later. Allow about 60 seconds for one request.
+- After a 429, wait as long as the `Retry-After` header says.
+- Not repeat a request after 400, 401, 403, 409, 413 or 422: the answer stays the same.
+- Keep detecting scams with the last downloaded model while the server cannot be reached.
+
+Sending the same update again is safe. If the first attempt was stored, the answer is
+409 `DUPLICATE_UPDATE`, and it counts only once. The operator should check
+`/federated/status` before repeating an aggregation. Before a demo, open `/health` a few
+minutes early.
+
 ## Rate limits and IP addresses
 
 **Use one instance with one worker.** The counters are in the memory of each process, so
@@ -140,9 +243,10 @@ storage for the counters, such as Redis, is not needed for this small test group
 would be for several instances. Updates, rounds and aggregation are safe with several
 instances; only the limits are not exact.
 
-**Behind Render, users will probably look like a few shared IP addresses.** With
+**Behind Render, different users can look like one IP address.** With
 `FORWARDED_ALLOW_IPS=none`, Uvicorn ignores forwarded addresses, so it sees Render's
-proxy instead. (Without this setting it would trust them from `127.0.0.1`.) As a result:
+proxy instead. The live log showed requests from outside as `127.0.0.1`. (Without this
+setting, Uvicorn would trust forwarded addresses from there.) As a result:
 
 - Testers can share the limit of 60 reads per minute, and one person can use it up. If
   testers get 429 errors, raise `HOAXPROTEKT_READ_RATE_LIMIT`.
@@ -152,7 +256,7 @@ proxy instead. (Without this setting it would trust them from `127.0.0.1`.) As a
 use the first address in `X-Forwarded-For`, which the sender can invent. Anyone could then
 avoid the limit by sending a different address each time.
 
-Check after the deployment, before changing anything:
+These checks have not been done yet. Do them before changing anything:
 
 1. Open `/model/version` from two different networks, for example Wi-Fi and mobile data.
    Compare the addresses in the access log.

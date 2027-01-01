@@ -13,14 +13,27 @@ from app.config import Settings
 from app.main import create_app
 
 # Only used by the tests. Real tokens are never written in the project.
-CLIENT_TOKEN = "test-client-token"
 OPERATOR_TOKEN = "test-operator-token"
+CLIENT_TOKENS = {"client_A": "test-client-token"} | {
+    name: f"test-token-{name}"
+    for name in (
+        *("a", "b", "c", "d", "e", "client_B", "client_C"),
+        *("sim_a", "sim_b", "sim_c", "sim_late"),
+        *(f"sim_{index}" for index in range(30)),
+        *(f"simulated_{index}" for index in range(3)),
+    )
+}
 
 
 def _add_token(request):
-    """Send the token that each endpoint needs, unless the test sets its own."""
-    is_operator = request.url.path == "/federated/aggregate"
-    token = OPERATOR_TOKEN if is_operator else CLIENT_TOKEN
+    """Send the token that each request needs, unless the test sets its own."""
+    if request.url.path == "/federated/aggregate":
+        token = OPERATOR_TOKEN
+    else:
+        try:
+            token = CLIENT_TOKENS[json.loads(request.content)["client_id"]]
+        except (KeyError, TypeError, ValueError):  # a test with an invalid body
+            token = CLIENT_TOKENS["client_A"]
     request.headers.setdefault("Authorization", f"Bearer {token}")
     return request
 
@@ -64,9 +77,10 @@ def settings(tmp_path, database_url):
         initial_model_sha256=None,  # the test models are made up
         max_num_examples=100,
         max_abs_weight=10.0,
-        client_token_hashes=frozenset(
-            [hashlib.sha256(CLIENT_TOKEN.encode()).hexdigest()]
-        ),
+        client_tokens={
+            name: hashlib.sha256(token.encode()).hexdigest()
+            for name, token in CLIENT_TOKENS.items()
+        },
         operator_token_hashes=frozenset(
             [hashlib.sha256(OPERATOR_TOKEN.encode()).hexdigest()]
         ),

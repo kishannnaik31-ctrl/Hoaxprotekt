@@ -41,7 +41,10 @@ def environment(monkeypatch):
     """Set only the given HOAXPROTEKT_ variables and return the settings."""
 
     def _environment(**variables):
-        for name in ("ENVIRONMENT", "DATABASE_URL", "FIRST_INSTALL_UNTIL"):
+        for name in (
+            *("ENVIRONMENT", "DATABASE_URL", "FIRST_INSTALL_UNTIL"),
+            *("CLIENT_TOKENS", "CLIENT_TOKEN_HASHES", "OPERATOR_TOKEN_HASHES"),
+        ):
             monkeypatch.delenv(f"HOAXPROTEKT_{name}", raising=False)
         for name, value in variables.items():
             monkeypatch.setenv(f"HOAXPROTEKT_{name}", value)

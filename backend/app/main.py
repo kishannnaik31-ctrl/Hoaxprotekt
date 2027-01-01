@@ -21,8 +21,10 @@ logger = logging.getLogger("uvicorn.error")
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Prepare storage when the server starts, not when the code is imported."""
     settings: Settings = app.state.settings
-    if not settings.client_token_hashes:
-        logger.warning("No client tokens are set: every update will be refused.")
+    if not settings.client_tokens:
+        logger.warning(
+            "HOAXPROTEKT_CLIENT_TOKENS is not set: every update will be refused."
+        )
     if not settings.operator_token_hashes:
         logger.warning("No operator token is set: aggregation will be refused.")
     logger.info(

@@ -13,8 +13,10 @@ locally in the browser. This folder contains the FastAPI backend.
   global model and its version.
 - Phase 3: loading the trained model, and Federated Averaging (FedAvg) started by
   an operator.
-- Cloud preparation: access tokens, request limits and PostgreSQL storage. The
-  backend has **not** been deployed yet. See [DEPLOYMENT.md](DEPLOYMENT.md).
+- Cloud: access tokens, request limits and PostgreSQL storage. The backend has been
+  deployed on Render's free plan since 31 December 2026, with the round 0 model. Real
+  client updates and aggregation have **not** been tested there. See
+  [DEPLOYMENT.md](DEPLOYMENT.md).
 
 > **Accepted is not aggregated.** An accepted update waits in a queue until an
 > operator aggregates the round.
@@ -142,21 +144,42 @@ python -c "import hashlib, secrets; t = secrets.token_urlsafe(32); print('Token:
 
 Always create tokens this way: a short or guessable token could be found from its
 hash. Give the token to one person privately, and set the hashes before starting the
-server. Separate several hashes with commas:
+server. Every client token belongs to exactly one client ID:
 
 ```powershell
-$env:HOAXPROTEKT_CLIENT_TOKEN_HASHES = "hash-1,hash-2,hash-3"
+$env:HOAXPROTEKT_CLIENT_TOKENS = "client-1=hash-1,client-2=hash-2,client-3=hash-3"
 $env:HOAXPROTEKT_OPERATOR_TOKEN_HASHES = "operator-hash"
 ```
 
-- To replace a token, add the new hash, restart, give out the new token, then remove
-  the old hash and restart again. To cancel a token, remove its hash and restart.
+Tell each tester their client ID together with their token. An update with any other
+`client_id` is refused with HTTP 403 (`CLIENT_ID_MISMATCH`), and nothing is stored.
+
+Rules for `HOAXPROTEKT_CLIENT_TOKENS`:
+
+- Pairs of `client_id=hash`, separated by commas. Spaces around them are ignored. Do
+  not add quotes, semicolons or a comma at the end.
+- Client IDs have 1 to 64 letters, digits, `.` `_` `:` or `-`. Capitals matter. Never
+  use names or email addresses.
+- Every client ID and every hash can appear only once, and no client can have the
+  operator's hash.
+
+If a rule is broken, the server does not start. The error never shows the value.
+
+The older variable `HOAXPROTEKT_CLIENT_TOKEN_HASHES` is not used any more, because it
+did not say which client a token belongs to. If only that one is set, a production
+server does not start, and a development server refuses every update. DEPLOYMENT.md
+explains how to change a running server.
+
+- To replace a token, replace the hash of that client ID, restart and give out the new
+  token. The old one stops working at once. The client ID keeps its update in the
+  current round. To cancel a token, remove its pair and restart. An update that was
+  already accepted stays in the queue.
 - **Never put a token in the extension's code or in Git.** Anyone can read the code
   of an extension. For testing, each tester should paste their own token into the
   extension's options page.
 - This is access control for a small test group, not production security. A tester
-  can share their token, submit under several `client_id` values, or send harmful
-  weights.
+  can share their token or send harmful weights, and a person with several tokens
+  still counts as several clients.
 
 ## Request limits
 
@@ -197,7 +220,7 @@ global model.
 {
   "format_version": 1,
   "round": 0,
-  "client_id": "client_A",
+  "client_id": "client-1",
   "model_id": "hoaxprotekt-logreg-v1",
   "num_examples": 10,
   "feature_spec_version": "hoaxprotekt-hash-v1",
@@ -215,7 +238,7 @@ numbers.
 | ---------------------- | --------------------------------------------------------- |
 | `format_version`       | Must be `1`                                               |
 | `round`                | Must be the active round                                  |
-| `client_id`            | 1 to 64 characters: letters, digits, `.` `_` `:` `-`      |
+| `client_id`            | The client ID that belongs to the token                   |
 | `model_id`             | Must be `hoaxprotekt-logreg-v1`                           |
 | `num_examples`         | Whole number from 1 to the configured limit (default 1000) |
 | `feature_spec_version` | Must be `hoaxprotekt-hash-v1`                             |
@@ -243,15 +266,15 @@ Success, HTTP 202:
 }
 ```
 
-To try it from PowerShell while the server is running (set `$token` to a client token
-first; this returns 503 until a global model exists; an accepted test update stays in the local queue until you
-delete the database):
+To try it from PowerShell on your own computer while the server is running, set `$token`
+to the token of `client-1` first. This returns 503 until a global model exists. An
+accepted test update stays in the local queue until you delete the database:
 
 ```powershell
 $body = @{
     format_version = 1
     round = 0
-    client_id = "client_A"
+    client_id = "client-1"
     model_id = "hoaxprotekt-logreg-v1"
     num_examples = 10
     feature_spec_version = "hoaxprotekt-hash-v1"
@@ -440,6 +463,7 @@ Every error has a `code` and a `message`:
 | HTTP | Code                         | Meaning                                         |
 | ---- | ---------------------------- | ----------------------------------------------- |
 | 401  | `UNAUTHORIZED`               | The bearer token is missing or wrong            |
+| 403  | `CLIENT_ID_MISMATCH`         | The token belongs to another `client_id`        |
 | 409  | `STALE_ROUND`                | The round has already ended                     |
 | 409  | `FUTURE_ROUND`               | The round has not started                       |
 | 409  | `DUPLICATE_UPDATE`           | This client already submitted for this round    |
@@ -663,7 +687,7 @@ Set these in PowerShell before starting the server:
 | `HOAXPROTEKT_MAX_NUM_EXAMPLES`   | `1000`                      |
 | `HOAXPROTEKT_MAX_ABS_WEIGHT`     | `100`                       |
 | `HOAXPROTEKT_MIN_CLIENTS`        | `3` (at least 2)            |
-| `HOAXPROTEKT_CLIENT_TOKEN_HASHES` | None (updates are refused) |
+| `HOAXPROTEKT_CLIENT_TOKENS`      | None (updates are refused)  |
 | `HOAXPROTEKT_OPERATOR_TOKEN_HASHES` | None (aggregation is refused) |
 | `HOAXPROTEKT_MAX_BODY_BYTES`     | `131072` (128 KB)           |
 | `HOAXPROTEKT_WRITE_RATE_LIMIT`   | `10` per minute and token   |
@@ -679,14 +703,17 @@ The default paths are inside `backend/`.
   the data they were trained on, such as words in a message. The server can read
   every update until the round is aggregated. Differential privacy and secure
   aggregation are not implemented, and FedAvg alone does not guarantee privacy.
-- `client_id` is an identifier, **not proof of identity**. Tokens are not linked to
-  client IDs, so one tester can submit under several IDs. Clients should use a random
-  ID and never a name or email address.
+- `client_id` is an identifier, **not proof of identity**. Each token works for one
+  client ID only, but tokens can be shared. The IDs stay the same in every round, so
+  the operator can link a tester's updates while they are waiting. Never use a name or
+  email address.
 - A valid update can still be harmful. The weight limit blocks extreme values,
   but nothing checks whether the weights are honest or useful. One bad client can
-  spoil a round, and one person can pose as several clients.
+  spoil a round.
 - Uvicorn's access log contains IP addresses. The backend never logs tokens, their
   hashes, client IDs or weights.
 - The backend has no HTTPS of its own. Tokens must only be sent over HTTPS, which the
   hosting provider has to supply.
-- This is a hackathon prototype. It has not been tested in the cloud.
+- This is a hackathon prototype on a free hosting plan. Only reading, and refusing
+  missing and made-up tokens, were tested in the cloud. Real client updates and
+  aggregation were only tested locally, with simulated clients.

@@ -3,7 +3,7 @@
 import logging
 from time import perf_counter
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 
 from app.config import MODEL_ID
 from app.dependencies import SettingsDep, StoreDep
@@ -25,6 +25,7 @@ from app.security import (
     ClientRoute,
     OperatorRoute,
     PublicRoute,
+    require_own_client_id,
 )
 from app.validation import validate_compatibility
 
@@ -55,6 +56,10 @@ logger = logging.getLogger("uvicorn.error")
     status_code=202,
     summary="Submit a client update",
     responses={
+        403: {
+            "model": ErrorResponse,
+            "description": "The token belongs to another client_id",
+        },
         409: {
             "model": ConflictErrorResponse,
             "description": "Stale round, future round or duplicate update",
@@ -70,9 +75,10 @@ logger = logging.getLogger("uvicorn.error")
     },
 )
 def submit_update(
-    update: UpdateRequest, store: StoreDep, settings: SettingsDep
+    update: UpdateRequest, request: Request, store: StoreDep, settings: SettingsDep
 ) -> UpdateAcceptedResponse:
     """Validate and queue one client's weights. No aggregation happens here."""
+    require_own_client_id(request, update.client_id)
     validate_compatibility(update, settings)
     update_id = store.queue_update(update)
     return UpdateAcceptedResponse(

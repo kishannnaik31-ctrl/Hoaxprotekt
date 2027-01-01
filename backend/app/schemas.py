@@ -5,6 +5,8 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr
 
 from app.config import (
+    CLIENT_ID_MAX_LENGTH,
+    CLIENT_ID_PATTERN,
     FEATURE_DIMENSION,
     FEATURE_SPEC_VERSION,
     FORMAT_VERSION,
@@ -71,13 +73,13 @@ class UpdateRequest(StrictModel):
     round: StrictInt = Field(ge=0, examples=[0])
     client_id: StrictStr = Field(
         min_length=1,
-        max_length=64,
-        pattern=r"^[A-Za-z0-9._:-]+$",
+        max_length=CLIENT_ID_MAX_LENGTH,
+        pattern=CLIENT_ID_PATTERN,
         description=(
-            "Opaque random identifier. It is not proof of identity and must not "
+            "The ID that was assigned together with the client token. It must not "
             "contain personal information."
         ),
-        examples=["client_A"],
+        examples=["client-1"],
     )
     model_id: StrictStr = Field(examples=[MODEL_ID])
     num_examples: StrictInt = Field(ge=1, examples=[10])

@@ -147,6 +147,7 @@ class _TokenRoute(APIRoute):
                     headers={"WWW-Authenticate": "Bearer"},
                 )
             limiter.check("write", token_hash, settings.write_rate_limit)
+            request.state.token_hash = token_hash
             body = await _read_limited_body(request, settings.max_body_bytes)
             return await handler(_with_body(request, body))
 
@@ -158,7 +159,16 @@ class ClientRoute(_TokenRoute):
 
     @staticmethod
     def accepted_hashes(settings: Settings) -> Collection[str]:
-        return settings.client_token_hashes
+        return settings.client_tokens.values()
+
+
+def require_own_client_id(request: Request, client_id: str) -> None:
+    """Raise a 403 error unless the accepted token belongs to this client ID."""
+    settings: Settings = request.app.state.settings
+    if settings.client_tokens.get(client_id) != request.state.token_hash:
+        raise ApiError(
+            403, "CLIENT_ID_MISMATCH", "This token is not valid for this client_id."
+        )
 
 
 class OperatorRoute(_TokenRoute):
