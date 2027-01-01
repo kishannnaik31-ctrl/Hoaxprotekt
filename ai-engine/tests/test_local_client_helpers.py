@@ -19,13 +19,14 @@ from ai_engine.local_client import (
     LocalClientTrainingError,
     _build_client_dataset,
     generate_client_update,
+    generate_single_csv_client_update,
     generate_three_csv_client_updates,
     generate_three_simulated_client_updates,
     load_client_csv,
     select_stratified_client_subset,
 )
 from ai_engine.schema import NORMALIZED_COLUMNS
-from ai_engine.update_validation import validate_update_payload
+from ai_engine.update_validation import ClientUpdateValidationError, validate_update_payload
 
 ROOT = Path(__file__).resolve().parents[1]
 PRIVATE_SENTINEL = "SecretLocalClientMessageSentinel"
@@ -604,4 +605,300 @@ def test_cli_simulate_and_csv_modes_enforce_max_examples(tmp_path):
         assert report["actual_num_examples"] == 1000
         assert report["num_examples"] == 1000
 
+    assert sha256_file(bundle_path) == bundle_sha_before
+
+
+def test_single_client_helper_deterministic_and_enforces_limits(tmp_path):
+    pytest.importorskip("tensorflow", reason="TensorFlow not installed")
+    bundle_path, bundle_sha = _make_round0_bundle(tmp_path)
+
+    csv_big = _make_client_csv(tmp_path / "client2_big.csv", n_safe=1045, n_scam=55, prefix="c2big")
+    out_a = tmp_path / "single_a"
+    out_b = tmp_path / "single_b"
+    out_c = tmp_path / "single_c"
+
+    res_a = generate_single_csv_client_update(
+        client_id="client-2",
+        csv_path=csv_big,
+        bundle_path=bundle_path,
+        model_id="hoaxprotekt-logreg-v1",
+        target_round=0,
+        output_dir=out_a,
+        seed=42,
+        min_examples=50,
+        max_examples=1000,
+        expected_round0_sha256=bundle_sha,
+    )
+    res_b = generate_single_csv_client_update(
+        client_id="client-2",
+        csv_path=csv_big,
+        bundle_path=bundle_path,
+        model_id="hoaxprotekt-logreg-v1",
+        target_round=0,
+        output_dir=out_b,
+        seed=42,
+        min_examples=50,
+        max_examples=1000,
+        expected_round0_sha256=bundle_sha,
+    )
+    res_c = generate_single_csv_client_update(
+        client_id="client-2",
+        csv_path=csv_big,
+        bundle_path=bundle_path,
+        model_id="hoaxprotekt-logreg-v1",
+        target_round=0,
+        output_dir=out_c,
+        seed=99,
+        min_examples=50,
+        max_examples=1000,
+        expected_round0_sha256=bundle_sha,
+    )
+
+    assert sorted(p.name for p in out_a.iterdir()) == [
+        "client-2_report.json",
+        "client-2_update.json",
+    ]
+    payload = validate_update_payload(res_a["payload"])
+    report = res_a["report"]
+    assert payload["client_id"] == "client-2"
+    assert payload["model_id"] == "hoaxprotekt-logreg-v1"
+    assert payload["round"] == 0
+    assert payload["feature_spec_version"] == FEATURE_SPEC_VERSION
+    assert payload["num_examples"] == 1000
+    assert len(payload["weights"]["kernel"]) == 2048
+    assert isinstance(payload["weights"]["bias"], float)
+    assert set(payload.keys()) == {
+        "format_version",
+        "round",
+        "client_id",
+        "model_id",
+        "num_examples",
+        "feature_spec_version",
+        "weights",
+    }
+
+    assert report["original_num_examples"] == 1100
+    assert report["num_examples"] == 1000
+    assert report["actual_num_examples"] == 1000
+    assert report["sampling_applied"] is True
+    assert report["sampling_seed"] == 42
+    assert report["provenance"] == "independent_client_csv"
+    assert report["optimizer"] == "SGD"
+    assert report["learning_rate"] == 0.01
+    assert report["epochs"] == 1
+    assert report["batch_size"] == 16
+    assert report["network_submission_performed"] is False
+    assert report["contains_raw_messages"] is False
+    assert report["payload_sha256"] == sha256_file(res_a["payload_path"])
+    assert PRIVATE_SENTINEL not in res_a["payload_path"].read_text(encoding="utf-8")
+    assert PRIVATE_SENTINEL not in res_a["report_path"].read_text(encoding="utf-8")
+
+    # Reproducible with same seed; differs under a different seed.
+    assert res_a["payload"] == res_b["payload"]
+    assert res_a["report"]["payload_sha256"] == res_b["report"]["payload_sha256"]
+    assert res_a["payload"]["weights"] != res_c["payload"]["weights"]
+
+    # Minimum boundary: 49 fails, 50 succeeds.
+    csv_49 = _make_client_csv(tmp_path / "client2_49.csv", n_safe=44, n_scam=5, prefix="c49")
+    with pytest.raises(LocalClientTrainingError, match="at least 50 required"):
+        generate_single_csv_client_update(
+            client_id="client-2",
+            csv_path=csv_49,
+            bundle_path=bundle_path,
+            model_id="hoaxprotekt-logreg-v1",
+            target_round=0,
+            output_dir=tmp_path / "out_49",
+            expected_round0_sha256=bundle_sha,
+        )
+
+    csv_50 = _make_client_csv(tmp_path / "client2_50.csv", n_safe=45, n_scam=5, prefix="c50")
+    res_50 = generate_single_csv_client_update(
+        client_id="client-2",
+        csv_path=csv_50,
+        bundle_path=bundle_path,
+        model_id="hoaxprotekt-logreg-v1",
+        target_round=0,
+        output_dir=tmp_path / "out_50",
+        expected_round0_sha256=bundle_sha,
+    )
+    assert res_50["payload"]["num_examples"] == 50
+    assert res_50["report"]["sampling_applied"] is False
+    assert sha256_file(bundle_path) == bundle_sha
+
+
+def test_single_client_rejects_bad_client_id_and_malformed_csvs(tmp_path):
+    bundle_path, bundle_sha = _make_round0_bundle(tmp_path)
+    valid_csv = _make_client_csv(tmp_path / "valid.csv", n_safe=45, n_scam=5, prefix="v")
+
+    for bad_id in ("bad id", "../client", ""):
+        with pytest.raises(ClientUpdateValidationError):
+            generate_single_csv_client_update(
+                client_id=bad_id,
+                csv_path=valid_csv,
+                bundle_path=bundle_path,
+                model_id="hoaxprotekt-logreg-v1",
+                target_round=0,
+                output_dir=tmp_path / "bad_id",
+                expected_round0_sha256=bundle_sha,
+            )
+
+    missing_cols = tmp_path / "missing_cols.csv"
+    pd.DataFrame({"text": ["hello"] * 50, "label": [0] * 50}).to_csv(missing_cols, index=False)
+    with pytest.raises(LocalClientTrainingError, match="missing required column"):
+        generate_single_csv_client_update(
+            client_id="client-2",
+            csv_path=missing_cols,
+            bundle_path=bundle_path,
+            model_id="hoaxprotekt-logreg-v1",
+            target_round=0,
+            output_dir=tmp_path / "bad_cols",
+            expected_round0_sha256=bundle_sha,
+        )
+
+    bad_label = tmp_path / "bad_label.csv"
+    pd.DataFrame({"message": [f"m {i}" for i in range(50)], "label": ["0"] * 49 + ["spam"]}).to_csv(
+        bad_label, index=False
+    )
+    with pytest.raises(LocalClientTrainingError, match="must be 0 or 1"):
+        generate_single_csv_client_update(
+            client_id="client-2",
+            csv_path=bad_label,
+            bundle_path=bundle_path,
+            model_id="hoaxprotekt-logreg-v1",
+            target_round=0,
+            output_dir=tmp_path / "bad_lbl",
+            expected_round0_sha256=bundle_sha,
+        )
+
+    empty_msg = tmp_path / "empty_msg.csv"
+    pd.DataFrame({"message": [f"m {i}" for i in range(49)] + ["   "], "label": [0] * 50}).to_csv(
+        empty_msg, index=False
+    )
+    with pytest.raises(LocalClientTrainingError, match="non-empty string"):
+        generate_single_csv_client_update(
+            client_id="client-2",
+            csv_path=empty_msg,
+            bundle_path=bundle_path,
+            model_id="hoaxprotekt-logreg-v1",
+            target_round=0,
+            output_dir=tmp_path / "bad_msg",
+            expected_round0_sha256=bundle_sha,
+        )
+
+    non_train_split = tmp_path / "non_train.csv"
+    pd.DataFrame(
+        {"message": [f"m {i}" for i in range(50)], "label": [0] * 50, "split": ["train"] * 49 + ["val"]}
+    ).to_csv(non_train_split, index=False)
+    with pytest.raises(LocalClientTrainingError, match="training rows only"):
+        generate_single_csv_client_update(
+            client_id="client-2",
+            csv_path=non_train_split,
+            bundle_path=bundle_path,
+            model_id="hoaxprotekt-logreg-v1",
+            target_round=0,
+            output_dir=tmp_path / "bad_split",
+            expected_round0_sha256=bundle_sha,
+        )
+
+
+def test_cli_single_client_mode_end_to_end_and_error_cases(tmp_path):
+    pytest.importorskip("tensorflow", reason="TensorFlow not installed")
+    client_csv = _make_client_csv(tmp_path / "client-2.csv", n_safe=1080, n_scam=120, prefix="cli2")
+
+    # Invalid limits and invalid client ID fail with exit code 2.
+    for extra_args in (
+        ["--client-id", "client-2", "--max-examples", "1001"],
+        ["--client-id", "client-2", "--min-examples", "49"],
+        ["--client-id", "bad id!", "--max-examples", "1000"],
+    ):
+        bad = subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "scripts" / "generate_client_update.py"),
+                "client",
+                "--client-csv",
+                str(client_csv),
+                "--model-id",
+                "hoaxprotekt-logreg-v1",
+                "--round",
+                "0",
+                "--output-dir",
+                str(tmp_path / "bad_cli"),
+                *extra_args,
+            ],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        assert bad.returncode == 2
+        assert "error:" in bad.stderr
+
+    bundle_path = ROOT / "artifacts" / "phase2" / "model_bundle.json"
+    if not bundle_path.is_file():
+        pytest.skip("Real Round 0 bundle not present locally")
+
+    bundle_sha_before = sha256_file(bundle_path)
+    out_dir = tmp_path / "client2_round0"
+    completed = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts" / "generate_client_update.py"),
+            "client",
+            "--client-id",
+            "client-2",
+            "--client-csv",
+            str(client_csv),
+            "--model-id",
+            "hoaxprotekt-logreg-v1",
+            "--round",
+            "0",
+            "--seed",
+            "42",
+            "--min-examples",
+            "50",
+            "--max-examples",
+            "1000",
+            "--output-dir",
+            str(out_dir),
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=180,
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert PRIVATE_SENTINEL not in completed.stdout
+
+    stdout_payload = json.loads(completed.stdout)
+    assert stdout_payload["network_submission"] is False
+    assert len(stdout_payload["generated_updates"]) == 1
+    entry = stdout_payload["generated_updates"][0]
+    assert entry["client_id"] == "client-2"
+    assert entry["original_num_examples"] == 1200
+    assert entry["num_examples"] == 1000
+    assert entry["kernel_length"] == 2048
+    assert entry["bias_count"] == 1
+
+    # Exactly one update JSON and one report JSON created.
+    assert sorted(p.name for p in out_dir.iterdir()) == [
+        "client-2_report.json",
+        "client-2_update.json",
+    ]
+    update_path = Path(entry["payload_file"])
+    report_path = Path(entry["report_file"])
+    update_json = validate_update_payload(json.loads(update_path.read_text(encoding="utf-8")))
+    report_json = json.loads(report_path.read_text(encoding="utf-8"))
+
+    assert update_json["client_id"] == "client-2"
+    assert update_json["model_id"] == "hoaxprotekt-logreg-v1"
+    assert update_json["round"] == 0
+    assert update_json["num_examples"] == 1000
+    assert len(update_json["weights"]["kernel"]) == 2048
+    assert isinstance(update_json["weights"]["bias"], float)
+    assert report_json["original_num_examples"] == 1200
+    assert report_json["actual_num_examples"] == 1000
+    assert report_json["provenance"] == "independent_client_csv"
+    assert report_json["network_submission_performed"] is False
+    assert report_json["payload_sha256"] == sha256_file(update_path) == entry["payload_sha256"]
     assert sha256_file(bundle_path) == bundle_sha_before

@@ -534,3 +534,32 @@ def generate_three_csv_client_updates(
             expected_round0_sha256=expected_round0_sha256,
         ))
     return results
+
+
+def generate_single_csv_client_update(
+    *,
+    client_id: str,
+    csv_path: str | Path,
+    bundle_path: str | Path = Path("artifacts/phase2/model_bundle.json"),
+    model_id: str,
+    target_round: int,
+    output_dir: str | Path = DEFAULT_OUTPUT_DIR,
+    seed: int = LOCAL_SEED,
+    min_examples: int = DEFAULT_MIN_CLIENT_EXAMPLES,
+    max_examples: int = DEFAULT_MAX_CLIENT_EXAMPLES,
+    expected_round0_sha256: str | None = ROUND0_SHA256,
+) -> dict[str, Any]:
+    """Generate a single local client update from one independent client CSV file."""
+    min_limit, max_limit = _validate_example_limits(min_examples, max_examples)
+    dataset = load_client_csv(client_id, csv_path, min_examples=min_limit)
+    return generate_client_update(
+        dataset,
+        bundle_path=bundle_path,
+        model_id=model_id,
+        target_round=target_round,
+        output_dir=output_dir,
+        seed=seed,
+        min_examples=min_limit,
+        max_examples=max_limit,
+        expected_round0_sha256=expected_round0_sha256,
+    )

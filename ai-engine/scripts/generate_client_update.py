@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CLI for generating three local Hoaxprotekt client updates without network I/O."""
+"""CLI for generating local Hoaxprotekt client updates without network I/O."""
 from __future__ import annotations
 
 import argparse
@@ -18,6 +18,7 @@ from ai_engine.local_client import (  # noqa: E402
     DEFAULT_MIN_CLIENT_EXAMPLES,
     DEFAULT_OUTPUT_DIR,
     LocalClientTrainingError,
+    generate_single_csv_client_update,
     generate_three_csv_client_updates,
     generate_three_simulated_client_updates,
 )
@@ -59,6 +60,17 @@ def main() -> int:
     csv_mode.add_argument("--max-examples", type=int, default=DEFAULT_MAX_CLIENT_EXAMPLES)
     csv_mode.add_argument("--output-dir", default=str(DEFAULT_OUTPUT_DIR))
 
+    client_mode = subparsers.add_parser("client", help="Use one independent client CSV file.")
+    client_mode.add_argument("--client-id", required=True, help="Client identifier.")
+    client_mode.add_argument("--client-csv", type=Path, required=True, help="Path to client CSV file.")
+    client_mode.add_argument("--model-id", required=True, help="Model identifier supplied by the backend contract.")
+    client_mode.add_argument("--bundle", default="artifacts/phase2/model_bundle.json")
+    client_mode.add_argument("--round", type=int, required=True, help="Exact round value agreed with the backend team.")
+    client_mode.add_argument("--seed", type=int, default=42)
+    client_mode.add_argument("--min-examples", type=int, default=DEFAULT_MIN_CLIENT_EXAMPLES)
+    client_mode.add_argument("--max-examples", type=int, default=DEFAULT_MAX_CLIENT_EXAMPLES)
+    client_mode.add_argument("--output-dir", default=str(DEFAULT_OUTPUT_DIR))
+
     args = parser.parse_args()
     try:
         if args.mode == "simulate":
@@ -74,7 +86,7 @@ def main() -> int:
                 min_examples=args.min_examples,
                 max_examples=args.max_examples,
             )
-        else:
+        elif args.mode == "csv":
             client_csvs = dict(args.client_csv)
             results = generate_three_csv_client_updates(
                 client_csvs,
@@ -86,6 +98,20 @@ def main() -> int:
                 min_examples=args.min_examples,
                 max_examples=args.max_examples,
             )
+        else:
+            results = [
+                generate_single_csv_client_update(
+                    client_id=args.client_id,
+                    csv_path=args.client_csv,
+                    bundle_path=args.bundle,
+                    model_id=args.model_id,
+                    target_round=args.round,
+                    output_dir=args.output_dir,
+                    seed=args.seed,
+                    min_examples=args.min_examples,
+                    max_examples=args.max_examples,
+                )
+            ]
     except (LocalClientTrainingError, ClientUpdateValidationError, AIEngineError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
