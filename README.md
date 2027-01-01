@@ -6,8 +6,10 @@ Hoaxprotekt helps students screen suspicious internships, job offers, courses, c
 
 ---
 
-## Live Backend
+## Live Links
 
+- **Live Browser Demo:** https://kishannnaik31-ctrl.github.io/Hoaxprotekt/ *(try fake internship detection + inspect live MurmurHash3 & TF.js math with 0 bytes sent off-device)*
+- **Live Backend API (Swagger):** https://hoaxprotekt-backend.onrender.com/docs
 - **API Base URL:** `https://hoaxprotekt-backend.onrender.com`
 - **Active Global Model:** `hoaxprotekt-logreg-v1` (Round `0`)
 - **Feature Spec:** `hoaxprotekt-hash-v1` (`2048`-dim float32, MurmurHash3 x86 32-bit, seed `0`)
