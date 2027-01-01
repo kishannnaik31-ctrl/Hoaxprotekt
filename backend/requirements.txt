@@ -1,0 +1,27 @@
+# Packages for running the backend, tested with Python 3.14.4. Every version is
+# fixed, also of packages that are only needed by other packages, so that each
+# installation is the same. For development and tests use requirements-dev.txt.
+
+# Used directly
+fastapi==0.170.8
+uvicorn==0.58.0
+pydantic==2.14.4
+numpy==2.6.0
+psycopg[binary]==3.3.11
+psycopg-pool==3.3.4
+
+# Needed by the packages above
+annotated-doc==0.0.7
+annotated-types==0.9.0
+anyio==4.17.0
+click==8.5.1
+colorama==0.4.6; sys_platform == "win32"
+h11==0.16.0
+idna==3.22
+opentelemetry-api==1.46.2
+psycopg-binary==3.3.11
+pydantic_core==2.50.5
+starlette==1.11.2
+typing-inspection==0.4.5
+typing_extensions==4.16.0
+tzdata==2026.6; sys_platform == "win32"

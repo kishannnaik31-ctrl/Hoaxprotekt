@@ -1,0 +1,25 @@
+# Virtual environments
+venv/
+.venv/
+
+# Python caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Local settings and secrets
+.env
+.env.*
+!.env.example
+
+# Trained model from the AI team, shared outside Git
+/models/*.json
+model_bundle.json
+
+# Local databases
+data/
+*.db
+*.sqlite3
+
+# PostgreSQL backups
+*.dump

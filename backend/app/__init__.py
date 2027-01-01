@@ -1,0 +1,1 @@
+"""Hoaxprotekt backend application package."""
